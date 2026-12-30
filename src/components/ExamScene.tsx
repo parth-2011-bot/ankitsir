@@ -80,24 +80,24 @@ export const ExamScene: React.FC<ExamSceneProps> = ({ captureNumber, onResult })
   const formatted = `${mins}:${secs.toString().padStart(2, '0')}`;
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col items-center justify-between p-4 md:p-8 pointer-events-auto">
+    <div className="fixed inset-0 z-40 flex flex-col [@media(max-height:540px)]:flex-row items-center [@media(max-height:540px)]:items-stretch justify-between [@media(max-height:540px)]:justify-center gap-3 md:gap-4 pl-[max(0.9rem,env(safe-area-inset-left))] pr-[max(0.9rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] md:p-8 overflow-y-auto pointer-events-auto">
       {/* Subtle top dimming so the 3D classroom & teacher billboard peek beside the chalkboard */}
       <div
-        className="pointer-events-none absolute inset-0"
+        className="pointer-events-none fixed inset-0"
         style={{
           background:
             'radial-gradient(ellipse at center, rgba(6,10,8,0.12) 25%, rgba(4,6,5,0.78) 100%)',
         }}
       />
 
-      {/* TOP: Blackboard Question Overlay aligned with classroom front */}
-      <div className="relative z-10 w-full max-w-2xl chalkboard-surface border-[10px] border-[#422c19] shadow-2xl px-6 py-5 md:px-9 md:py-7 mt-2 md:mt-6">
-        <div className="flex items-center justify-between text-xs text-[#b8c4bc] border-b border-white/15 pb-2">
-          <span>
+      {/* TOP / LEFT: Blackboard Question Overlay aligned with classroom front */}
+      <div className="relative z-10 w-full max-w-2xl [@media(max-height:540px)]:w-1/2 [@media(max-height:540px)]:flex [@media(max-height:540px)]:flex-col [@media(max-height:540px)]:justify-between chalkboard-surface border-[6px] sm:border-[10px] border-[#422c19] shadow-2xl px-4 py-3 sm:px-6 sm:py-5 md:px-9 md:py-7">
+        <div className="flex items-center justify-between text-[11px] sm:text-xs text-[#b8c4bc] border-b border-white/15 pb-1.5 sm:pb-2 gap-2">
+          <span className="truncate">
             {captureNumber === 1 ? 'First Examination' : 'Second Examination'} · {question.topic}
           </span>
           <span
-            className={`font-mono-tab text-sm font-semibold ${
+            className={`font-mono-tab text-xs sm:text-sm font-semibold shrink-0 ${
               timeLeft <= 15 ? 'text-[#c93832]' : 'text-[#dcd5c5]'
             }`}
           >
@@ -105,26 +105,26 @@ export const ExamScene: React.FC<ExamSceneProps> = ({ captureNumber, onResult })
           </span>
         </div>
 
-        <p className="mt-4 font-hand text-2xl md:text-4xl leading-snug text-[#eef3ef] whitespace-pre-line tracking-wide">
+        <p className="mt-2.5 sm:mt-4 font-hand text-xl sm:text-2xl md:text-4xl [@media(max-height:540px)]:text-2xl leading-snug text-[#eef3ef] whitespace-pre-line tracking-wide">
           {question.questionText}
         </p>
 
-        <p className="mt-4 text-xs md:text-sm italic text-[#d5ccb3] min-h-[1.25rem]">
+        <p className="mt-2 sm:mt-4 text-xs md:text-sm italic text-[#d5ccb3] min-h-[1.2rem]">
           {teacherLine}
         </p>
       </div>
 
-      {/* BOTTOM: Physical Examination Answer Sheet on Desk */}
+      {/* BOTTOM / RIGHT: Physical Examination Answer Sheet on Desk */}
       <form
         onSubmit={submit}
-        className="relative z-10 w-full max-w-xl exam-paper border border-[#ada38c] shadow-2xl px-6 py-5 md:pl-14 md:pr-7 mb-1 md:mb-3"
+        className="relative z-10 w-full max-w-xl [@media(max-height:540px)]:w-1/2 [@media(max-height:540px)]:flex [@media(max-height:540px)]:flex-col [@media(max-height:540px)]:justify-center exam-paper border border-[#ada38c] shadow-2xl px-4 py-3 sm:px-6 sm:py-5 md:pl-14 md:pr-7"
       >
-        <div className="flex items-center justify-between text-[11px] text-[#5c5447] font-mono-tab mb-2">
-          <span>DELHI PUBLIC SCHOOL · ROUGH & ANSWER SHEET</span>
-          <span>Marks: 01</span>
+        <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-[#5c5447] font-mono-tab mb-1.5 sm:mb-2 gap-2">
+          <span className="truncate">DELHI PUBLIC SCHOOL · ANSWER SHEET</span>
+          <span className="shrink-0">Marks: 01</span>
         </div>
 
-        <label className="block font-hand text-lg text-[#2c343d]">Final Answer:</label>
+        <label className="block font-hand text-base sm:text-lg text-[#2c343d]">Final Answer:</label>
         <div className="flex items-center gap-2 mt-1">
           <input
             type="text"
@@ -133,19 +133,19 @@ export const ExamScene: React.FC<ExamSceneProps> = ({ captureNumber, onResult })
             onChange={(e) => setAnswer(e.target.value)}
             placeholder={question.placeholder}
             autoFocus
-            className="flex-1 bg-transparent border-b-2 border-[#23436e] py-1.5 font-hand text-2xl md:text-3xl text-[#173968] focus:outline-none placeholder:text-[#8d8576]"
+            className="flex-1 min-w-0 bg-transparent border-b-2 border-[#23436e] py-1 sm:py-1.5 font-hand text-xl sm:text-2xl md:text-3xl text-[#173968] focus:outline-none placeholder:text-[#8d8576]"
           />
           <button
             type="submit"
             disabled={status !== 'answering' || !answer.trim()}
-            className="px-5 py-2.5 bg-[#1b2226] hover:bg-[#2a3338] disabled:opacity-40 text-[#efe9dc] text-xs font-semibold rounded-sm cursor-pointer whitespace-nowrap"
+            className="px-3.5 sm:px-5 py-2 sm:py-2.5 bg-[#1b2226] hover:bg-[#2a3338] disabled:opacity-40 text-[#efe9dc] text-xs font-semibold rounded-sm cursor-pointer whitespace-nowrap"
           >
-            Submit Answer
+            Submit
           </button>
         </div>
 
         {/* Helpful Math Symbol Keys for Desktop & Mobile */}
-        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center gap-1.5">
           {['-', '/', ',', '.', '√'].map((sym) => (
             <button
               key={sym}
@@ -157,7 +157,7 @@ export const ExamScene: React.FC<ExamSceneProps> = ({ captureNumber, onResult })
               {sym}
             </button>
           ))}
-          <span className="ml-auto text-[11px] text-[#665e50]">
+          <span className="ml-auto text-[10px] sm:text-[11px] text-[#665e50]">
             {status === 'correct'
               ? 'Accepted'
               : status === 'wrong'

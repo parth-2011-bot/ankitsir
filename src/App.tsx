@@ -116,7 +116,7 @@ export default function App() {
   };
 
   return (
-    <div className="relative w-full h-full overflow-hidden bg-[#050709]">
+    <div className="relative w-dvw h-dvh overflow-hidden bg-[#050709]">
       {/* Dedicated WebGL Canvas Container (never torn down by React HUD updates) */}
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
@@ -162,7 +162,7 @@ export default function App() {
 
       {/* Capture Sting Flash */}
       {hud.phase === GamePhase.CAPTURE_STING && (
-        <div className="fixed inset-0 z-30 flex items-end justify-center pb-16 pointer-events-none bg-[#2a0606]/35">
+        <div className="fixed inset-0 z-30 flex items-end justify-center pb-12 sm:pb-16 pointer-events-none bg-[#2a0606]/35">
           <p className="font-display text-3xl md:text-5xl tracking-wide text-[#f2dfd4] drop-shadow-lg">
             {hud.captureCount >= hud.maxCaptures ? 'Final Capture.' : 'Caught.'}
           </p>
@@ -182,17 +182,21 @@ export default function App() {
       {/* Route A: Electrical Security Panel Puzzle */}
       {hud.phase === GamePhase.PUZZLE_ELECTRICAL && (
         <ElectricalPuzzle
+          difficulty={settings.difficulty}
           onSolve={() => engineRef.current?.completeElectricalPuzzle()}
           onClose={() => engineRef.current?.closeOverlay()}
+          onNoisePenalty={() => engineRef.current?.triggerPuzzleNoise()}
         />
       )}
 
       {/* Route B: Fake Lab Manual Name-Replacement Puzzle */}
       {hud.phase === GamePhase.PUZZLE_MANUAL && (
         <ManualPuzzle
+          difficulty={settings.difficulty}
           initialName={hud.studentName}
           onComplete={(name) => engineRef.current?.completeManualPuzzle(name)}
           onClose={() => engineRef.current?.closeOverlay()}
+          onNoisePenalty={() => engineRef.current?.triggerPuzzleNoise()}
         />
       )}
 

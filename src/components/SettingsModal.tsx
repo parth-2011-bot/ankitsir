@@ -14,8 +14,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onChange
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#020303]/92 p-4 pointer-events-auto">
-      <div className="w-full max-w-md border border-[#dcd5c5]/15 bg-[#090a0a] p-6 max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#020303]/92 p-3 sm:p-4 pointer-events-auto">
+      <div className="w-full max-w-md border border-[#dcd5c5]/15 bg-[#090a0a] p-4 sm:p-6 max-h-[calc(100dvh-1.5rem)] overflow-y-auto">
         <div className="flex items-center justify-between border-b border-[#dcd5c5]/10 pb-3">
           <h2 className="font-display text-2xl text-[#dcd5c5]">Settings</h2>
           <button
@@ -85,14 +85,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onChange
 
           <div className="pt-2">
             <label className="block text-xs text-[#a8a090] mb-2">Difficulty</label>
-            <div className="grid grid-cols-3 gap-1.5 bg-[#090b0c] p-1 border border-white/10">
-              {(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-[#090b0c] p-1 border border-white/10">
+              {(['easy', 'normal', 'hard', 'nightmare'] as Difficulty[]).map((d) => (
                 <button
                   key={d}
                   onClick={() => update('difficulty', d)}
-                  className={`py-1.5 text-xs font-medium capitalize transition-colors cursor-pointer ${
+                  className={`py-1.5 text-[11px] font-medium capitalize transition-colors cursor-pointer ${
                     settings.difficulty === d
-                      ? 'bg-[#8c1d18] text-[#ebe5d7]'
+                      ? d === 'nightmare'
+                        ? 'bg-[#4f0909] text-[#ffdad6] border border-[#b82822]/60'
+                        : 'bg-[#8c1d18] text-[#ebe5d7]'
                       : 'text-[#8f897d] hover:text-[#dcd5c5]'
                   }`}
                 >
@@ -100,7 +102,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onChange
                 </button>
               ))}
             </div>
-            <p className="mt-1.5 text-[11px] text-[#7a7468]">
+            <p className={`mt-1.5 text-[11px] ${settings.difficulty === 'nightmare' ? 'text-[#c96a66]' : 'text-[#7a7468]'}`}>
               {DIFFICULTY_CONFIG[settings.difficulty].tagline}
             </p>
           </div>

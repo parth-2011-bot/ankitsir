@@ -176,6 +176,7 @@ export class MissingLabManualEngine {
   private playerVelX = 0;
   private playerVelZ = 0;
   private currentEyeH = 1.62;
+  private baseFov = 64;
   private currentFov = 64;
   private playerYaw = 0; // 0 looks toward -Z (North down the corridor!)
   private playerPitch = 0;
@@ -238,6 +239,8 @@ export class MissingLabManualEngine {
   private teacherMesh!: THREE.Mesh;
   private teacherMat!: THREE.MeshLambertMaterial;
   private teacherExamMesh!: THREE.Mesh;
+  private teacherBloodDecal!: THREE.Mesh;
+  private teacherExamBloodDecal!: THREE.Mesh;
   private teacherPos = new THREE.Vector3(0, 0, -10.5);
   private teacherState: TeacherState = TeacherState.PATROL;
   private teacherPath: WaypointNode[] = [];
@@ -252,6 +255,11 @@ export class MissingLabManualEngine {
   private teacherYOffset = 1.08;
   private teacherExamStage = new THREE.Group();
   private teacherMenuPhase = 0;
+
+  // Nightmare gore layer & cutscene props
+  private nightmareGoreGroup = new THREE.Group();
+  private cutsceneManualProp: THREE.Group | null = null;
+  private cutscenePhoneGlow: THREE.MeshBasicMaterial | null = null;
 
   // Class 10-A Student NPC
   private npcGroup: THREE.Group | null = null;
@@ -370,6 +378,7 @@ export class MissingLabManualEngine {
 
   private applySettings(s: GameSettings): void {
     this.audio.applySettings(s);
+    const isNightmare = s.difficulty === 'nightmare';
     if (this.renderer) {
       const cap = this.isSoftwareGl
         ? 0.72
@@ -379,13 +388,31 @@ export class MissingLabManualEngine {
         ? Math.min(window.devicePixelRatio || 1, 1.0)
         : Math.min(window.devicePixelRatio || 1, 1.5);
       this.renderer.setPixelRatio(cap);
-      this.renderer.toneMappingExposure = 0.85 + 0.32 * s.brightness;
+      this.renderer.toneMappingExposure = (isNightmare ? 0.82 : 0.85) + 0.30 * s.brightness;
       this.renderer.shadowMap.enabled = false;
     }
-    this.baseHemiIntensity = 1.05 * s.brightness;
-    this.baseAmbientIntensity = 0.44 * s.brightness;
-    if (this.ambientHemi) this.ambientHemi.intensity = this.baseHemiIntensity;
-    if (this.ambientBase) this.ambientBase.intensity = this.baseAmbientIntensity;
+    if (this.scene) {
+      const bgHex = isNightmare ? 0x0d0b0c : 0x11171a;
+      this.scene.background = new THREE.Color(bgHex);
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.color.setHex(bgHex);
+        this.scene.fog.density = isNightmare ? 0.030 : 0.028;
+      }
+    }
+    this.baseHemiIntensity = (isNightmare ? 0.88 : 1.05) * s.brightness;
+    this.baseAmbientIntensity = (isNightmare ? 0.36 : 0.44) * s.brightness;
+    if (this.ambientHemi) {
+      this.ambientHemi.color.setHex(isNightmare ? 0xc2b2b4 : 0xc8d6c9);
+      this.ambientHemi.groundColor.setHex(isNightmare ? 0x3b2c2d : 0x464e49);
+      this.ambientHemi.intensity = this.baseHemiIntensity;
+    }
+    if (this.ambientBase) {
+      this.ambientBase.color.setHex(isNightmare ? 0x7a6869 : 0x7c8a82);
+      this.ambientBase.intensity = this.baseAmbientIntensity;
+    }
+    this.nightmareGoreGroup.visible = isNightmare;
+    if (this.teacherBloodDecal) this.teacherBloodDecal.visible = isNightmare;
+    if (this.teacherExamBloodDecal) this.teacherExamBloodDecal.visible = isNightmare;
   }
 
   private initRendererAndScene(): void {
@@ -414,7 +441,10 @@ export class MissingLabManualEngine {
     // Eerie cold fluorescent corridor mist — properly visible, still creepy far down halls
     this.scene.fog = new THREE.FogExp2(0x11171a, 0.028);
 
-    this.camera = new THREE.PerspectiveCamera(64, w / h, 0.1, 56);
+    const aspect = w / Math.max(1, h);
+    this.baseFov = this.computeBaseFov(aspect);
+    this.currentFov = this.baseFov;
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.1, 56);
     this.scene.add(this.camera);
 
     // Properly lit after-hours school: cool sterile fluorescent wash (zero torch needed!)
@@ -779,6 +809,156 @@ export class MissingLabManualEngine {
 
     // ---- 13. Class 10-A Student NPC ----
     this.buildClass10ANpc();
+
+    // ---- 14. Nightmare Mode Gore, Blood Pools, Drag Trails & Dripping Warnings ----
+    this.buildNightmareGore();
+  }
+
+  private buildNightmareGore(): void {
+    this.nightmareGoreGroup.name = 'nightmareGoreGroup';
+
+    const poolMat = new THREE.MeshLambertMaterial({
+      map: this.textures.bloodPool,
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const trailMat = new THREE.MeshLambertMaterial({
+      map: this.textures.bloodTrail,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const handMat = new THREE.MeshLambertMaterial({
+      map: this.textures.bloodHandprints,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+
+    const addPool = (floor: number, x: number, z: number, size: number, rotY = 0) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), poolMat);
+      m.rotation.x = -Math.PI / 2;
+      m.rotation.z = rotY;
+      m.position.set(x, floor * FLOOR_H + 0.014, z);
+      this.nightmareGoreGroup.add(m);
+    };
+
+    const addTrail = (floor: number, x: number, z: number, len: number, width: number, rotY = 0) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(len, width), trailMat);
+      m.rotation.x = -Math.PI / 2;
+      m.rotation.z = rotY;
+      m.position.set(x, floor * FLOOR_H + 0.016, z);
+      this.nightmareGoreGroup.add(m);
+    };
+
+    const addHands = (floor: number, x: number, y: number, z: number, size: number, rotY: number) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), handMat);
+      m.position.set(x, floor * FLOOR_H + y, z);
+      m.rotation.y = rotY;
+      this.nightmareGoreGroup.add(m);
+    };
+
+    const textMats: Record<string, THREE.MeshLambertMaterial> = {};
+    const addWarning = (floor: number, text: string, x: number, y: number, z: number, w: number, rotY: number) => {
+      if (!textMats[text]) {
+        const tex = this.textures.makeBloodTextTexture(text);
+        textMats[text] = new THREE.MeshLambertMaterial({
+          map: tex,
+          transparent: true,
+          opacity: 0.95,
+          depthWrite: false,
+          emissive: 0x380505,
+          emissiveMap: tex,
+          emissiveIntensity: 0.42,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        });
+      }
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.5), textMats[text]);
+      m.position.set(x, floor * FLOOR_H + y, z);
+      m.rotation.y = rotY;
+      this.nightmareGoreGroup.add(m);
+    };
+
+    // ---- Ground Floor (visible right from player spawn & along every corridor) ----
+    addPool(0, 0.25, 5.2, 2.15, 0.4);
+    addPool(0, -1.1, 11.4, 2.0, 1.3);
+    addPool(0, 0.85, 0.15, 2.35, 2.1);
+    addPool(0, -8.4, -0.35, 2.05, 0.9);
+    addPool(0, 6.2, 0.55, 1.85, 1.8);
+    addPool(0, -10.2, 6.2, 2.1, 0.3); // Class X-A
+    addPool(0, -9.5, -7.8, 2.0, 2.5); // Principal's Office
+    addPool(0, 9.8, 6.5, 1.85, 0.7); // Washroom
+
+    addTrail(0, 0.15, 2.6, 5.6, 1.45, Math.PI / 2); // Reception -> main corridor
+    addTrail(0, -4.6, -0.25, 6.2, 1.35, 0.08);
+    addTrail(0, 3.8, 0.22, 5.4, 1.3, -0.06);
+    addTrail(0, -10.0, 3.8, 4.4, 1.25, Math.PI / 2); // Drag out of Class X-A
+
+    addHands(0, -12.6, 1.48, -2.01, 1.45, 0);
+    addHands(0, -7.4, 1.35, -2.01, 1.3, 0);
+    addHands(0, 2.8, 1.42, -2.01, 1.4, 0);
+    addHands(0, 12.6, 1.5, -2.01, 1.35, 0);
+    addHands(0, -2.8, 1.45, 2.01, 1.35, Math.PI);
+    addHands(0, 7.6, 1.4, 2.01, 1.45, Math.PI);
+    addHands(0, -12.4, 1.38, 2.01, 1.25, Math.PI);
+    addHands(0, -2.5, 1.48, 12.78, 1.5, Math.PI); // Beside Exit Gate
+    addHands(0, 2.5, 1.52, 12.78, 1.45, Math.PI);
+
+    addWarning(0, 'SUBMIT IT', -2.7, 1.82, -2.00, 2.65, 0);
+    addWarning(0, 'NO EXIT', -7.3, 1.8, 2.00, 2.5, Math.PI);
+    addWarning(0, "DON'T RUN", -3.35, 2.05, 12.77, 2.35, Math.PI);
+    addWarning(0, 'ZERO', 3.45, 1.98, 12.77, 1.95, Math.PI);
+    addWarning(0, 'SUBMIT IT', -10.0, 2.05, 12.74, 3.0, Math.PI); // Class X-A above chalkboard
+
+    // ---- First Floor ----
+    addPool(1, -2.4, 0.25, 2.2, 1.1);
+    addPool(1, 6.8, -0.35, 2.1, 0.4);
+    addPool(1, -10.0, -6.2, 2.0, 1.9); // Maths Dept
+    addPool(1, 9.8, -5.8, 1.95, 0.6); // Science Lab
+
+    addTrail(1, -6.2, 0.12, 6.4, 1.4, 0.05);
+    addTrail(1, 2.6, -0.18, 6.0, 1.3, -0.04);
+
+    addHands(1, -12.5, 1.44, -2.01, 1.4, 0);
+    addHands(1, 2.7, 1.48, -2.01, 1.4, 0);
+    addHands(1, -7.6, 1.42, 2.01, 1.35, Math.PI);
+    addHands(1, 12.5, 1.5, 2.01, 1.4, Math.PI);
+    addHands(1, -20.78, 1.45, 0.0, 1.5, Math.PI / 2);
+
+    addWarning(1, 'SUBMIT IT', 7.4, 1.82, -2.00, 2.65, 0);
+    addWarning(1, "DON'T RUN", -2.6, 1.8, 2.00, 2.6, Math.PI);
+
+    // ---- Second Floor ----
+    addPool(2, 0.2, 0.1, 2.35, 0.8);
+    addPool(2, -7.6, -0.2, 2.0, 2.2);
+    addPool(2, 8.6, 6.4, 1.95, 1.4);
+
+    addTrail(2, -3.5, -0.15, 6.0, 1.4, -0.05);
+    addTrail(2, 5.2, 0.22, 5.8, 1.35, 0.04);
+
+    addHands(2, -12.5, 1.46, -2.01, 1.4, 0);
+    addHands(2, 7.6, 1.45, -2.01, 1.35, 0);
+    addHands(2, -2.6, 1.4, 2.01, 1.4, Math.PI);
+    addHands(2, 12.6, 1.48, 2.01, 1.4, Math.PI);
+    addHands(2, 20.78, 1.45, 0.0, 1.5, -Math.PI / 2);
+
+    addWarning(2, 'ZERO', -7.2, 1.82, -2.00, 2.3, 0);
+    addWarning(2, 'NO EXIT', 2.8, 1.8, 2.00, 2.55, Math.PI);
+
+    this.nightmareGoreGroup.visible = this.settings.difficulty === 'nightmare';
+    this.scene.add(this.nightmareGoreGroup);
   }
 
   private buildSchoolDetails(mats: Record<string, THREE.Material>): void {
@@ -1239,6 +1419,13 @@ export class MissingLabManualEngine {
         const phone = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.22), new THREE.MeshLambertMaterial({ color: 0x181a1c }));
         phone.position.set(cx + 0.75, y + 0.91, -9.7);
         this.scene.add(phone);
+        const handset = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 0.08), new THREE.MeshLambertMaterial({ color: 0x101214 }));
+        handset.position.set(cx + 0.75, y + 1.0, -9.72);
+        this.scene.add(handset);
+        this.cutscenePhoneGlow = new THREE.MeshBasicMaterial({ color: 0x551212 });
+        const phoneLed = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.032, 0.025), this.cutscenePhoneGlow);
+        phoneLed.position.set(cx + 0.75, y + 0.955, -9.585);
+        this.scene.add(phoneLed);
 
         // Trophy cabinet in Principal office
         const pCase = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.0), mats.trophyCase);
@@ -1631,6 +1818,33 @@ export class MissingLabManualEngine {
     const desk = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.1, 1.2), deskMat);
     desk.position.set(0, 0.75, 1.1);
     this.teacherExamStage.add(desk);
+
+    // 3D Maths Lab Manual prop that physically slides across the desk in ENDING_SUBMITTED & shows in THE_NOTEBOOK
+    const manualGroup = new THREE.Group();
+    const coverMat = new THREE.MeshLambertMaterial({ color: 0x6e3124 });
+    const pagesMat = new THREE.MeshLambertMaterial({ color: 0xe6dec8 });
+    const spineMat = new THREE.MeshLambertMaterial({ color: 0x3b1812 });
+    const labelTex = this.textures.makeSignTexture('MATHS LAB', 'MANUAL X-A');
+    const labelMat = new THREE.MeshLambertMaterial({ map: labelTex });
+    const pages = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.042, 0.72), pagesMat);
+    manualGroup.add(pages);
+    const coverTop = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.014, 0.74), coverMat);
+    coverTop.position.y = 0.026;
+    manualGroup.add(coverTop);
+    const coverBot = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.014, 0.74), coverMat);
+    coverBot.position.y = -0.026;
+    manualGroup.add(coverBot);
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.068, 0.74), spineMat);
+    spine.position.x = -0.28;
+    manualGroup.add(spine);
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.16), labelMat);
+    label.rotation.x = -Math.PI / 2;
+    label.position.set(0.02, 0.035, -0.06);
+    manualGroup.add(label);
+    manualGroup.position.set(0, 0.835, 1.0);
+    manualGroup.rotation.y = 0.08;
+    this.cutsceneManualProp = manualGroup;
+    this.teacherExamStage.add(manualGroup);
   }
 
   private buildTeacherBillboard(): void {
@@ -1669,6 +1883,21 @@ export class MissingLabManualEngine {
     this.teacherMesh.position.y = this.teacherYOffset;
     this.teacherGroup.add(this.teacherMesh);
 
+    const bloodDecalMat = new THREE.MeshBasicMaterial({
+      map: this.textures.bloodPool,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false,
+      color: 0xb01a16,
+    });
+    this.teacherBloodDecal = new THREE.Mesh(
+      new THREE.PlaneGeometry(this.teacherScale * 0.62, this.teacherScale * 0.56),
+      bloodDecalMat
+    );
+    this.teacherBloodDecal.position.set(0.08, -0.32, 0.025);
+    this.teacherBloodDecal.visible = this.settings.difficulty === 'nightmare';
+    this.teacherMesh.add(this.teacherBloodDecal);
+
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(1.6, 1.6),
       new THREE.MeshBasicMaterial({ map: this.textures.shadowDisc, transparent: true, depthWrite: false, opacity: 0.78 })
@@ -1681,6 +1910,13 @@ export class MissingLabManualEngine {
 
     this.teacherExamMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.95, 1.95), this.teacherMat);
     this.teacherExamMesh.position.set(2.55, 1.55, -2.55);
+    this.teacherExamBloodDecal = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.2, 1.05),
+      bloodDecalMat
+    );
+    this.teacherExamBloodDecal.position.set(0.08, -0.28, 0.025);
+    this.teacherExamBloodDecal.visible = this.settings.difficulty === 'nightmare';
+    this.teacherExamMesh.add(this.teacherExamBloodDecal);
     this.teacherExamStage.add(this.teacherExamMesh);
 
     const loader = new THREE.TextureLoader();
@@ -1774,6 +2010,15 @@ export class MissingLabManualEngine {
     this.gateLeftPanel.rotation.y = 0;
     this.gateRightPanel.rotation.y = 0;
     this.gateLockMeshes.forEach((m) => (m.visible = true));
+    if (this.cutsceneManualProp) {
+      this.cutsceneManualProp.position.set(0, 0.835, 1.0);
+      this.cutsceneManualProp.rotation.set(0, 0.08, 0);
+    }
+    this.teacherExamMesh.position.set(2.55, 1.55, -2.55);
+    if (this.cutscenePhoneGlow) this.cutscenePhoneGlow.color.setHex(0x551212);
+    this.currentFov = this.baseFov;
+    this.camera.fov = this.baseFov;
+    this.camera.updateProjectionMatrix();
 
     // Spawn player in Reception looking North down the main corridor
     this.playerPos.set(0, 0, 7.6);
@@ -2001,7 +2246,14 @@ export class MissingLabManualEngine {
     }
   }
 
+  public triggerPuzzleNoise(): void {
+    this.emitNoise(this.playerPos.x, this.playerPos.y, this.playerPos.z, 26);
+    this.screenShake = Math.max(this.screenShake, 0.08);
+    this.showSubtitle('He heard that.', 2.0);
+  }
+
   private triggerRandomFailureEnding(): void {
+    this.controls?.clearKeysAndMotion();
     this.releaseLock();
     this.audio.setChaseMode(false);
     this.audio.playEndingChime('fail');
@@ -2022,8 +2274,9 @@ export class MissingLabManualEngine {
     this.activeFailureEnding = chosen;
     this.lastFailureEnding = chosen;
     this.usedFailureEndings.push(chosen);
+    this.endingTimer = 0;
     this.phase = GamePhase.ENDING_FAILURE;
-    this.pushHud();
+    this.pushHud(true);
   }
 
   // Mobile Control Hooks
@@ -2153,6 +2406,8 @@ export class MissingLabManualEngine {
   // ===========================================================
   private attachEvents(): void {
     window.addEventListener('resize', this.onResizeBound);
+    window.addEventListener('orientationchange', this.onResizeBound);
+    window.visualViewport?.addEventListener('resize', this.onResizeBound);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound);
     this.controls = new PlayerInputController(this.renderer.domElement, {
       onInteract: () => this.triggerInteract(),
@@ -2195,10 +2450,28 @@ export class MissingLabManualEngine {
     this.controls?.releasePointerLock();
   }
 
+  private computeBaseFov(aspect: number): number {
+    // Keep horizontal framing consistent across phones (portrait/landscape), tablets (4:3), and laptops (16:9)
+    if (aspect < 1.0) return 80;
+    if (aspect < 1.35) return 72;
+    if (aspect < 1.6) return 68;
+    return 64;
+  }
+
   private handleResize(): void {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
-    this.camera.aspect = w / h;
+    const aspect = w / Math.max(1, h);
+    this.baseFov = this.computeBaseFov(aspect);
+    this.camera.aspect = aspect;
+    if (
+      this.phase !== GamePhase.ENDING_GATE &&
+      this.phase !== GamePhase.ENDING_SUBMITTED &&
+      this.phase !== GamePhase.ENDING_FAILURE
+    ) {
+      this.currentFov = this.baseFov;
+      this.camera.fov = this.baseFov;
+    }
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
   }
@@ -2470,6 +2743,16 @@ export class MissingLabManualEngine {
       }
     } else if (this.phase === GamePhase.EXAM) {
       // Dedicated 3D classroom view facing blackboard + teacher billboard
+      if (Math.abs(this.camera.fov - this.baseFov) > 0.05) {
+        this.currentFov = this.baseFov;
+        this.camera.fov = this.baseFov;
+        this.camera.updateProjectionMatrix();
+      }
+      if (this.cutsceneManualProp) {
+        this.cutsceneManualProp.position.set(0, 0.835, 1.0);
+        this.cutsceneManualProp.rotation.set(0, 0.08, 0);
+      }
+      this.teacherExamMesh.position.set(2.55, 1.55, -2.55);
       this.camera.position.set(120, 1.38, 1.45);
       this.camera.lookAt(120, 1.9, -3.65);
       this.teacherExamMesh.lookAt(120, 1.55, 1.45);
@@ -2481,24 +2764,13 @@ export class MissingLabManualEngine {
       this.audio.updateAtmosphere(0.28, 0.2, false, true);
     } else if (this.phase === GamePhase.ENDING_GATE) {
       this.endingTimer += dt;
-      // Cinematic run outside, turn back to see the teacher silently standing at the gate entrance
-      this.teacherPos.set(0, 0, 12.1);
-      this.teacherGroup.position.copy(this.teacherPos);
-      this.teacherMesh.lookAt(this.camera.position.x, this.teacherPos.y + this.teacherYOffset, this.camera.position.z);
-      const t = Math.min(1, this.endingTimer / 3.8);
-      this.camera.position.set(Math.sin(t * 0.4) * 0.8, 1.62, 13.8 + t * 9.5);
-      this.camera.lookAt(0, 1.55, 11.8);
+      this.updateGateEndingCutscene(this.endingTimer);
     } else if (this.phase === GamePhase.ENDING_SUBMITTED) {
       this.endingTimer += dt;
-      // Standing face to face with teacher silently inspecting the manual
-      this.camera.position.set(120, 1.55, 0.6);
-      this.camera.lookAt(122.4, 1.52, -2.55);
-      this.teacherExamMesh.lookAt(120, 1.55, 0.6);
-      this.pooledTubeLight.position.set(120, 3.25, -1.0);
-      this.pooledTubeLight.color.setHex(0xdce8d5);
-      this.pooledTubeLight.intensity = 14;
-      this.pooledTubeLight.distance = 18;
-      this.pooledEmergLight.intensity = 0;
+      this.updateSubmittedCutscene(this.endingTimer);
+    } else if (this.phase === GamePhase.ENDING_FAILURE) {
+      this.endingTimer += dt;
+      this.updateFailureCutscene(this.endingTimer);
     }
 
     // Subtle floating idle bob on uncollected pickups
@@ -2524,6 +2796,7 @@ export class MissingLabManualEngine {
   }
 
   private updateMenuCamera(dt: number): void {
+    this.setCutsceneFov(this.baseFov);
     this.teacherMenuPhase += dt;
     const sway = Math.sin(this.teacherMenuPhase * 0.28) * 0.42;
     this.camera.position.set(sway, 1.62, 6.2);
@@ -2548,9 +2821,10 @@ export class MissingLabManualEngine {
     const tDist =
       this.phase === GamePhase.PLAYING ? this.teacherPos.distanceTo(this.playerPos) : 14;
     let globalDip = 1.0;
-    const ambientSurge = Math.sin(t * 0.85) * Math.sin(t * 3.7);
-    if (ambientSurge > 0.86) {
-      globalDip = 0.62;
+    const isNightmare = this.settings.difficulty === 'nightmare';
+    const ambientSurge = Math.sin(t * (isNightmare ? 1.35 : 0.85)) * Math.sin(t * (isNightmare ? 5.2 : 3.7));
+    if (ambientSurge > (isNightmare ? 0.62 : 0.86)) {
+      globalDip = isNightmare ? 0.54 : 0.62;
     }
     if (this.phase === GamePhase.MENU || this.phase === GamePhase.INTRO) {
       const mFlicker = Math.sin(t * 5.2) * Math.sin(t * 17.4);
@@ -2558,13 +2832,18 @@ export class MissingLabManualEngine {
     } else if (this.phase === GamePhase.PLAYING && (this.teacherState === TeacherState.CHASE || tDist < 12)) {
       const nearFactor = this.teacherState === TeacherState.CHASE ? 1 : Math.max(0, 1 - tDist / 12);
       const stutterWave = Math.sin(t * 13.7) * Math.sin(t * 29.1);
-      if (stutterWave > 0.42 - nearFactor * 0.22) {
-        globalDip = 0.34 + (1 - nearFactor) * 0.3;
+      if (stutterWave > (isNightmare ? 0.28 : 0.42) - nearFactor * 0.22) {
+        globalDip = 0.34 + (1 - nearFactor) * 0.32;
       }
     }
     this.powerDipFactor = THREE.MathUtils.damp(this.powerDipFactor, globalDip, 24, dt);
 
-    if (this.phase !== GamePhase.CAPTURE_STING) {
+    const isCutscene =
+      this.phase === GamePhase.ENDING_GATE ||
+      this.phase === GamePhase.ENDING_SUBMITTED ||
+      this.phase === GamePhase.ENDING_FAILURE;
+
+    if (this.phase !== GamePhase.CAPTURE_STING && !isCutscene) {
       this.ambientHemi.intensity = this.baseHemiIntensity * this.powerDipFactor;
       this.ambientBase.intensity = this.baseAmbientIntensity * (0.45 + 0.55 * this.powerDipFactor);
     }
@@ -2605,7 +2884,7 @@ export class MissingLabManualEngine {
       }
     }
 
-    if (this.phase === GamePhase.EXAM || this.phase === GamePhase.ENDING_SUBMITTED) return;
+    if (this.phase === GamePhase.EXAM || isCutscene) return;
 
     if (bestTube && bestTubeDist < 320) {
       this.pooledTubeLight.position.copy(bestTube.worldPos);
@@ -2666,17 +2945,369 @@ export class MissingLabManualEngine {
     }
   }
 
+  private smooth01(v: number): number {
+    const c = Math.max(0, Math.min(1, v));
+    return c * c * (3 - 2 * c);
+  }
+
+  private setCutsceneFov(fov: number): void {
+    if (Math.abs(this.camera.fov - fov) > 0.05) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  // Good Ending A (Main Gate): 3-shot 6.2s cutscene
+  private updateGateEndingCutscene(elapsed: number): void {
+    this.ambientHemi.intensity = Math.max(0.95, this.baseHemiIntensity);
+    this.ambientBase.intensity = Math.max(0.4, this.baseAmbientIntensity);
+    this.pooledTubeLight.position.set(0, 3.05, 11.4);
+    this.pooledTubeLight.color.setHex(0xd6e2dc);
+    this.pooledTubeLight.distance = 22;
+    this.pooledTubeLight.intensity = 15;
+    this.pooledEmergLight.intensity = 0;
+
+    if (elapsed < 2.1) {
+      // Shot 1: Bursting out past the open iron gate into the moonlit courtyard
+      const u = this.smooth01(elapsed / 2.1);
+      const bob = Math.sin(elapsed * 12) * 0.06;
+      this.setCutsceneFov(72);
+      this.gateLeftPanel.rotation.y = -Math.PI * 0.45;
+      this.gateRightPanel.rotation.y = Math.PI * 0.45;
+      this.teacherPos.set(0, 0, 10.6);
+      this.teacherGroup.position.copy(this.teacherPos);
+      this.camera.position.set(Math.sin(elapsed * 3.1) * 0.16, 1.58 + bob, 11.4 + u * 7.6);
+      this.camera.lookAt(0, 1.65, 28);
+    } else if (elapsed < 4.2) {
+      // Shot 2: Whip-turn back toward the glowing doorway as the teacher calmly steps in
+      const u = this.smooth01((elapsed - 2.1) / 2.1);
+      this.setCutsceneFov(56);
+      this.gateLeftPanel.rotation.y = -Math.PI * 0.45;
+      this.gateRightPanel.rotation.y = Math.PI * 0.45;
+      this.teacherPos.set(0, 0, 11.2 + u * 1.15);
+      this.teacherGroup.position.copy(this.teacherPos);
+      this.camera.position.set(0.55 - u * 0.35, 1.58, 19.6 + u * 0.9);
+      this.camera.lookAt(0, 1.52, 12.1);
+      this.teacherMesh.lookAt(this.camera.position.x, this.teacherPos.y + this.teacherYOffset, this.camera.position.z);
+    } else {
+      // Shot 3: Wide pull-back as the iron gates swing shut behind him
+      const u = this.smooth01((elapsed - 4.2) / 1.9);
+      this.setCutsceneFov(62);
+      this.gateLeftPanel.rotation.y = -(1 - u) * Math.PI * 0.45;
+      this.gateRightPanel.rotation.y = (1 - u) * Math.PI * 0.45;
+      this.teacherPos.set(0, 0, 12.35);
+      this.teacherGroup.position.copy(this.teacherPos);
+      this.camera.position.set(-0.2 + u * 0.4, 1.62 + u * 0.18, 20.5 + u * 3.8);
+      this.camera.lookAt(0, 1.52, 12.8);
+      this.teacherMesh.lookAt(this.camera.position.x, this.teacherPos.y + this.teacherYOffset, this.camera.position.z);
+    }
+  }
+
+  // Good Ending B (Submitted): 3-shot 6.2s cutscene with physical sliding manual prop
+  private updateSubmittedCutscene(elapsed: number): void {
+    this.ambientHemi.intensity = Math.max(0.85, this.baseHemiIntensity);
+    this.ambientBase.intensity = Math.max(0.36, this.baseAmbientIntensity);
+    this.pooledTubeLight.position.set(120, 3.2, -0.8);
+    this.pooledTubeLight.distance = 20;
+    this.pooledEmergLight.intensity = 0;
+
+    if (elapsed < 2.1) {
+      // Shot 1: Low over-desk shot watching the fake manual slide across toward him
+      const u = this.smooth01(elapsed / 2.1);
+      this.setCutsceneFov(58);
+      if (this.cutsceneManualProp) {
+        this.cutsceneManualProp.position.set(u * 0.08, 0.835, 1.25 - u * 0.72);
+        this.cutsceneManualProp.rotation.set(0, 0.22 - u * 0.18, 0);
+      }
+      this.teacherExamMesh.position.set(0.18, 1.55, -1.62);
+      this.camera.position.set(119.35, 1.26, 2.02 - u * 0.25);
+      this.camera.lookAt(120.08, 1.05 + u * 0.16, -0.45);
+      this.teacherExamMesh.lookAt(this.camera.position.x, 1.55, this.camera.position.z);
+      this.pooledTubeLight.color.setHex(0xdde8d6);
+      this.pooledTubeLight.intensity = 17;
+    } else if (elapsed < 4.2) {
+      // Shot 2: Tight close-up pushing into teacher's face under flickering tube
+      const u = this.smooth01((elapsed - 2.1) / 2.1);
+      this.setCutsceneFov(48);
+      if (this.cutsceneManualProp) {
+        this.cutsceneManualProp.position.set(0.08, 0.835, 0.53);
+        this.cutsceneManualProp.rotation.set(0, 0.04, 0);
+      }
+      this.teacherExamMesh.position.set(0.18, 1.55, -1.62);
+      this.camera.position.set(120.12, 1.56, 0.35 - u * 0.65);
+      this.camera.lookAt(120.18, 1.58, -1.62);
+      this.teacherExamMesh.lookAt(this.camera.position.x, 1.55, this.camera.position.z);
+      const flick = Math.sin(elapsed * 19) > 0.72 ? 9 : 17;
+      this.pooledTubeLight.color.setHex(0xcbe8d0);
+      this.pooledTubeLight.intensity = flick;
+    } else {
+      // Shot 3: Wide pull-back to quiet exam desk & calm chalkboard
+      const u = this.smooth01((elapsed - 4.2) / 1.9);
+      this.setCutsceneFov(62);
+      if (this.cutsceneManualProp) {
+        this.cutsceneManualProp.position.set(0.08, 0.835, 0.53);
+        this.cutsceneManualProp.rotation.set(0, 0.04, 0);
+      }
+      this.teacherExamMesh.position.set(0.18, 1.55, -1.62);
+      this.camera.position.set(120.0, 1.52 + u * 0.14, 0.55 + u * 2.25);
+      this.camera.lookAt(120.0, 1.48, -2.55);
+      this.teacherExamMesh.lookAt(this.camera.position.x, 1.55, this.camera.position.z);
+      this.pooledTubeLight.color.setHex(0xc3e6ca);
+      this.pooledTubeLight.intensity = 15 - u * 5;
+    }
+  }
+
+  // All 5 Failure Endings: dramatic 3-shot 6.2s 3D cutscenes
+  private updateFailureCutscene(elapsed: number): void {
+    const id = this.activeFailureEnding ?? FailureEndingId.THE_HALLWAY;
+    const pulse = 0.55 + 0.45 * Math.sin(elapsed * 6.4);
+
+    if (id === FailureEndingId.THE_HALLWAY) {
+      this.ambientHemi.intensity = 0.65;
+      this.ambientBase.intensity = 0.25;
+      if (elapsed < 2.1) {
+        // Shot 1: Bolting south down the GF main corridor toward Reception
+        const u = this.smooth01(elapsed / 2.1);
+        const bob = Math.sin(elapsed * 13) * 0.07;
+        const jitter = (Math.random() - 0.5) * 0.025;
+        this.setCutsceneFov(72);
+        this.camera.position.set(jitter, 1.54 + bob, -6.5 + u * 9.0);
+        this.camera.lookAt(0, 1.48, 11.5);
+        this.teacherPos.set(0, 0, -10.5);
+        this.teacherGroup.position.copy(this.teacherPos);
+        this.pooledTubeLight.position.set(0, 3.2, this.camera.position.z + 2.0);
+        this.pooledTubeLight.color.setHex(0xd6d9c7);
+        this.pooledTubeLight.intensity = 14;
+        this.pooledEmergLight.intensity = 0;
+      } else if (elapsed < 4.2) {
+        // Shot 2: Whip-pan 180° looking back north — tubes die as he stalks closer
+        const u = this.smooth01((elapsed - 2.1) / 2.1);
+        const shake = (Math.random() - 0.5) * 0.04;
+        this.setCutsceneFov(62);
+        this.camera.position.set(shake, 1.56 + Math.sin(elapsed * 10) * 0.04, 4.4 + u * 2.4);
+        this.camera.lookAt(0, 1.48, -8.5);
+        this.teacherPos.set(Math.sin(elapsed * 9) * 0.08, 0, -7.2 + u * 10.2);
+        this.teacherGroup.position.copy(this.teacherPos);
+        this.teacherMesh.lookAt(this.camera.position.x, this.teacherPos.y + this.teacherYOffset, this.camera.position.z);
+        this.pooledTubeLight.position.set(0, 3.2, this.teacherPos.z + 1.5);
+        this.pooledTubeLight.color.setHex(0xd6d9c7);
+        this.pooledTubeLight.intensity = Math.sin(elapsed * 22) > 0.35 ? 12 : 1.5;
+        this.pooledEmergLight.position.set(0, 2.8, this.teacherPos.z + 0.8);
+        this.pooledEmergLight.color.setHex(0xc42820);
+        this.pooledEmergLight.intensity = 12 * pulse;
+      } else {
+        // Shot 3: Final lunge straight at the camera with strobe blackout
+        const u = this.smooth01((elapsed - 4.2) / 1.9);
+        const shake = (Math.random() - 0.5) * (0.04 + u * 0.08);
+        this.setCutsceneFov(52 - u * 8);
+        this.camera.position.set(shake, 1.52, 6.8 + u * 0.6);
+        this.camera.lookAt(0, 1.5, this.teacherPos.z);
+        this.teacherPos.set(0, 0, 3.0 + u * 3.15);
+        this.teacherGroup.position.copy(this.teacherPos);
+        this.teacherMesh.lookAt(this.camera.position.x, this.teacherPos.y + this.teacherYOffset, this.camera.position.z);
+        const strobe = u > 0.85 ? 0 : Math.sin(elapsed * 32) > 0 ? 15 : 2;
+        this.pooledTubeLight.intensity = strobe;
+        this.pooledEmergLight.position.set(0, 2.2, 6.0);
+        this.pooledEmergLight.color.setHex(0xc42820);
+        this.pooledEmergLight.intensity = u > 0.85 ? 0 : 14;
+        if (u > 0.85) {
+          this.ambientHemi.intensity = 0.08;
+          this.ambientBase.intensity = 0.04;
+        }
+      }
+    } else if (id === FailureEndingId.THE_NOTEBOOK) {
+      this.ambientHemi.intensity = 0.72;
+      this.ambientBase.intensity = 0.3;
+      this.teacherExamMesh.position.set(1.18, 1.56, -1.85);
+      this.pooledTubeLight.position.set(120, 3.2, -1.0);
+      this.pooledTubeLight.distance = 20;
+      this.pooledEmergLight.intensity = 0;
+
+      if (elapsed < 2.1) {
+        // Shot 1: Low close-up sliding across the wooden exam desk & manual
+        const u = this.smooth01(elapsed / 2.1);
+        this.setCutsceneFov(54);
+        if (this.cutsceneManualProp) {
+          this.cutsceneManualProp.position.set(0, 0.835, 1.0);
+          this.cutsceneManualProp.rotation.set(0, -0.18, 0);
+        }
+        this.camera.position.set(119.2 + u * 1.15, 0.98, 1.72);
+        this.camera.lookAt(120.0, 0.85, 0.72);
+        this.teacherExamMesh.lookAt(this.camera.position.x, 1.55, this.camera.position.z);
+        this.pooledTubeLight.color.setHex(0xdce8d5);
+        this.pooledTubeLight.intensity = 15;
+      } else if (elapsed < 4.2) {
+        // Shot 2: Tilt sharply up revealing the teacher towering behind the desk
+        const u = this.smooth01((elapsed - 2.1) / 2.1);
+        this.setCutsceneFov(58);
+        this.camera.position.set(120.0, 1.08 + u * 0.52, 1.48 - u * 0.25);
+        this.camera.lookAt(120.0 + u * 1.05, 1.05 + u * 0.62, -2.0);
+        this.teacherExamMesh.lookAt(this.camera.position.x, 1.55, this.camera.position.z);
+        this.pooledTubeLight.color.setHex(0xd6e6d0);
+        this.pooledTubeLight.intensity = 13 + pulse * 4;
+      } else {
+        // Shot 3: Snap-zoom straight into his face with harsh fluorescent strobe
+        const u = this.smooth01((elapsed - 4.2) / 1.9);
+        this.setCutsceneFov(48 - u * 6);
+        this.camera.position.set(120.65 + u * 0.35, 1.56, 0.85 - u * 1.45);
+        this.camera.lookAt(121.18, 1.56, -1.85);
+        this.teacherExamMesh.lookAt(this.camera.position.x, 1.55, this.camera.position.z);
+        const strobe = Math.sin(elapsed * 24) > 0.3 ? 16 : 3;
+        this.pooledTubeLight.color.setHex(0xcbe8cc);
+        this.pooledTubeLight.intensity = u > 0.88 ? 1 : strobe;
+      }
+    } else if (id === FailureEndingId.THE_PHONE_CALL) {
+      // Principal's Office (x=-10, z=-7.5), desk at (-10, 0.42, -9.8), phone at (-9.25, 0.91, -9.7), door at (-10, -2.2)
+      const blinkFast = elapsed > 4.2 ? 14 : 6;
+      const ledOn = Math.sin(elapsed * blinkFast) > 0;
+      if (this.cutscenePhoneGlow) {
+        this.cutscenePhoneGlow.color.setHex(ledOn ? 0xff2b22 : 0x2b0806);
+      }
+      this.ambientHemi.intensity = 0.5;
+      this.ambientBase.intensity = 0.22;
+
+      if (elapsed < 2.1) {
+        // Shot 1: Intimate close-up on the landline phone blinking red
+        const u = this.smooth01(elapsed / 2.1);
+        this.setCutsceneFov(50);
+        this.camera.position.set(-8.55, 1.24, -10.7 + u * 0.42);
+        this.camera.lookAt(-9.25, 0.92, -9.7);
+        this.teacherPos.set(-10.0, 0, -2.9);
+        this.teacherGroup.position.copy(this.teacherPos);
+        this.pooledTubeLight.position.set(-9.25, 1.8, -9.7);
+        this.pooledTubeLight.color.setHex(0xd4cec0);
+        this.pooledTubeLight.distance = 8;
+        this.pooledTubeLight.intensity = 5.5;
+        this.pooledEmergLight.position.set(-9.25, 1.15, -9.55);
+        this.pooledEmergLight.color.setHex(0xe02820);
+        this.pooledEmergLight.intensity = ledOn ? 5 : 0.4;
+      } else if (elapsed < 4.2) {
+        // Shot 2: Dolly past desk toward doorway where teacher stands in red glow
+        const u = this.smooth01((elapsed - 2.1) / 2.1);
+        this.setCutsceneFov(58);
+        this.camera.position.set(-11.45 + u * 0.85, 1.46, -8.55 + u * 0.9);
+        this.camera.lookAt(-10.0, 1.48, -2.6);
+        this.teacherPos.set(-10.0, 0, -2.9 - u * 0.85);
+        this.teacherGroup.position.copy(this.teacherPos);
+        this.teacherMesh.lookAt(this.camera.position.x, this.teacherPos.y + this.teacherYOffset, this.camera.position.z);
+        this.pooledTubeLight.intensity = 1.5;
+        this.pooledEmergLight.position.set(-10.0, 2.55, -2.6);
+        this.pooledEmergLight.color.setHex(0xc8241e);
+        this.pooledEmergLight.distance = 16;
+        this.pooledEmergLight.intensity = 13 * pulse;
+      } else {
+        // Shot 3: Teacher advances calmly toward the desk into deep crimson light
+        const u = this.smooth01((elapsed - 4.2) / 1.9);
+        this.setCutsceneFov(54);
+        this.camera.position.set(-10.6, 1.44, -7.65 - u * 0.65);
+        this.camera.lookAt(-10.0, 1.46, this.teacherPos.z);
+        this.teacherPos.set(-10.0, 0, -3.75 - u * 2.85);
+        this.teacherGroup.position.copy(this.teacherPos);
+        this.teacherMesh.lookAt(this.camera.position.x, this.teacherPos.y + this.teacherYOffset, this.camera.position.z);
+        this.pooledTubeLight.intensity = 0;
+        this.pooledEmergLight.position.set(-10.0, 2.3, this.teacherPos.z + 0.5);
+        this.pooledEmergLight.color.setHex(0xc8241e);
+        this.pooledEmergLight.intensity = (1 - u * 0.72) * 14;
+      }
+    } else if (id === FailureEndingId.THE_CLASSROOM) {
+      // Class X-A: real green chalkboard is on SOUTH wall z = 12.82, open doorway is NORTH at (-10, 2.2)!
+      this.ambientHemi.intensity = 0.65;
+      this.ambientBase.intensity = 0.28;
+      this.pooledTubeLight.position.set(-10.0, 3.3, 7.6);
+      this.pooledTubeLight.color.setHex(0xbecfc0);
+      this.pooledTubeLight.distance = 20;
+      this.pooledEmergLight.intensity = 0;
+
+      if (elapsed < 2.1) {
+        // Shot 1: Slow eerie push-in across student desks facing the real green chalkboard (z=12.82)
+        const u = this.smooth01(elapsed / 2.1);
+        this.setCutsceneFov(60);
+        this.camera.position.set(-10.5 + u * 0.85, 1.4, 4.6 + u * 2.3);
+        this.camera.lookAt(-10.0, 1.72, 12.82);
+        this.teacherPos.set(-10.0, 0, 2.8);
+        this.teacherGroup.position.copy(this.teacherPos);
+        this.pooledTubeLight.intensity = 13;
+      } else if (elapsed < 4.2) {
+        // Shot 2: Turn 180° back across empty desks toward the open north doorway (z=2.2)
+        const u = this.smooth01((elapsed - 2.1) / 2.1);
+        this.setCutsceneFov(58);
+        const angle = u * Math.PI;
+        const lookX = -10.0 + Math.sin(angle) * 6.0;
+        const lookZ = 8.6 + Math.cos(angle) * 6.4;
+        this.camera.position.set(-10.0, 1.48, 8.6);
+        this.camera.lookAt(lookX, 1.52, lookZ);
+        this.teacherPos.set(-10.0, 0, 2.8);
+        this.teacherGroup.position.copy(this.teacherPos);
+        this.teacherMesh.lookAt(this.camera.position.x, this.teacherPos.y + this.teacherYOffset, this.camera.position.z);
+        this.pooledTubeLight.intensity = Math.sin(elapsed * 14) > 0.65 ? 4 : 12;
+      } else {
+        // Shot 3: Teacher dead-center in doorway lurches straight toward camera as lamp flickers out
+        const u = this.smooth01((elapsed - 4.2) / 1.9);
+        this.setCutsceneFov(52 - u * 6);
+        this.camera.position.set(-10.0 + (Math.random() - 0.5) * 0.03 * u, 1.48, 8.6);
+        this.camera.lookAt(-10.0, 1.52, 2.2);
+        this.teacherPos.set(-10.0, 0, 2.8 + u * 4.35);
+        this.teacherGroup.position.copy(this.teacherPos);
+        this.teacherMesh.lookAt(this.camera.position.x, this.teacherPos.y + this.teacherYOffset, this.camera.position.z);
+        const strobe = u > 0.85 ? 0 : Math.sin(elapsed * 22) > 0.25 ? 12 : 2;
+        this.pooledTubeLight.intensity = strobe;
+        if (u > 0.85) {
+          this.ambientHemi.intensity = 0.08;
+          this.ambientBase.intensity = 0.04;
+        }
+      }
+    } else {
+      // THE_MISSING_STUDENT: West staircase 3-shot cutscene
+      this.ambientHemi.intensity = 0.58;
+      this.ambientBase.intensity = 0.25;
+      this.pooledTubeLight.position.set(-18.5, FLOOR_H + 3.2, -5.0);
+      this.pooledTubeLight.color.setHex(0x8ea8bd);
+      this.pooledTubeLight.distance = 20;
+      this.pooledEmergLight.intensity = 0;
+
+      if (elapsed < 2.1) {
+        // Shot 1: Slow stumble backward up the west staircase toward the barred night window
+        const u = this.smooth01(elapsed / 2.1);
+        this.setCutsceneFov(62);
+        this.camera.position.set(-18.2 - u * 0.6, FLOOR_H + 1.24 + u * 0.3, -1.8 - u * 2.8);
+        this.camera.lookAt(-19.2, FLOOR_H + 1.65, -9.8);
+        this.teacherPos.set(-17.8, FLOOR_H, -8.8);
+        this.teacherGroup.position.copy(this.teacherPos);
+        this.teacherMesh.lookAt(this.camera.position.x, this.teacherPos.y + this.teacherYOffset, this.camera.position.z);
+        this.pooledTubeLight.intensity = 13;
+      } else if (elapsed < 4.2) {
+        // Shot 2: Pan east looking straight down the empty dim first-floor corridor
+        const u = this.smooth01((elapsed - 2.1) / 2.1);
+        this.setCutsceneFov(64);
+        this.camera.position.set(-18.4 + u * 0.5, FLOOR_H + 1.55, -2.2 + u * 1.4);
+        this.camera.lookAt(-2.0, FLOOR_H + 1.45, 0.0);
+        this.pooledTubeLight.position.set(-11.0, FLOOR_H + 3.2, 0.0);
+        this.pooledTubeLight.intensity = 10 - u * 3;
+      } else {
+        // Shot 3: Upward tilt toward the cold blue barred window as stairwell lamp dies
+        const u = this.smooth01((elapsed - 4.2) / 1.9);
+        this.setCutsceneFov(56);
+        this.camera.position.set(-18.9, FLOOR_H + 1.35 + u * 0.1, -4.4);
+        this.camera.lookAt(-19.6, FLOOR_H + 1.95 + u * 1.1, -10.8);
+        this.pooledTubeLight.intensity = Math.max(0.2, 11 * (1 - u));
+        this.ambientHemi.intensity = Math.max(0.08, 0.58 * (1 - u * 0.85));
+        this.ambientBase.intensity = Math.max(0.04, 0.25 * (1 - u * 0.85));
+      }
+    }
+  }
+
   private updateAmbientStings(dt: number): void {
+    const isNightmare = this.settings.difficulty === 'nightmare';
     this.ambientStingTimer -= dt;
     if (this.ambientStingTimer <= 0) {
-      this.ambientStingTimer = 18 + Math.random() * 24;
+      this.ambientStingTimer = isNightmare ? 10 + Math.random() * 14 : 18 + Math.random() * 24;
       if (this.teacherState !== TeacherState.CHASE) {
         this.audio.playDistantAmbienceSting();
       }
     }
     this.teacherWhisperTimer -= dt;
     if (this.teacherWhisperTimer <= 0) {
-      this.teacherWhisperTimer = 15 + Math.random() * 12;
+      this.teacherWhisperTimer = isNightmare ? 9 + Math.random() * 8 : 15 + Math.random() * 12;
       if (this.teacherState !== TeacherState.CHASE) {
         const line = this.hidingSpot || Math.random() < 0.42 ? 'bahar' : 'manual';
         this.speakTeacherLine(line, false);
@@ -2847,7 +3478,7 @@ export class MissingLabManualEngine {
       this.currentEyeH = THREE.MathUtils.damp(this.currentEyeH, targetEyeH, 14, dt);
     }
 
-    const targetFov = sprinting && actuallyMoving ? 69 : this.crouching ? 62 : 64;
+    const targetFov = sprinting && actuallyMoving ? this.baseFov + 5 : this.crouching ? this.baseFov - 2 : this.baseFov;
     const nextFov = THREE.MathUtils.damp(this.currentFov, targetFov, 8, dt);
     if (Math.abs(nextFov - targetFov) < 0.12 && this.currentFov !== targetFov) {
       this.currentFov = targetFov;
@@ -3411,6 +4042,8 @@ export class MissingLabManualEngine {
     clearTimeout(this.frameId);
 
     window.removeEventListener('resize', this.onResizeBound);
+    window.removeEventListener('orientationchange', this.onResizeBound);
+    window.visualViewport?.removeEventListener('resize', this.onResizeBound);
     this.renderer?.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
     this.controls?.dispose();
 

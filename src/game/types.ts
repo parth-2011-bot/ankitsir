@@ -143,7 +143,7 @@ export interface NoteData {
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 export type TouchControlsMode = 'auto' | 'on' | 'off';
-export type Difficulty = 'easy' | 'normal' | 'hard';
+export type Difficulty = 'easy' | 'normal' | 'hard' | 'nightmare';
 
 export interface DifficultyConfig {
   label: string;
@@ -164,7 +164,7 @@ export interface DifficultyConfig {
 export const DIFFICULTY_CONFIG: Record<Difficulty, DifficultyConfig> = {
   easy: {
     label: 'Easy',
-    tagline: 'Slower teacher · 5 chances',
+    tagline: 'Slower teacher · 5 chances · Standard escapes',
     maxCaptures: 5,
     patrolSpeed: 1.9,
     chaseSpeed: 3.1,
@@ -179,7 +179,7 @@ export const DIFFICULTY_CONFIG: Record<Difficulty, DifficultyConfig> = {
   },
   normal: {
     label: 'Normal',
-    tagline: 'Balanced dread · 3 chances',
+    tagline: 'Balanced dread · 3 chances · Harder escapes',
     maxCaptures: 3,
     patrolSpeed: 2.32,
     chaseSpeed: 3.9,
@@ -194,7 +194,7 @@ export const DIFFICULTY_CONFIG: Record<Difficulty, DifficultyConfig> = {
   },
   hard: {
     label: 'Hard',
-    tagline: 'Relentless · 2 chances',
+    tagline: 'Relentless · 2 chances · Hardest escapes',
     maxCaptures: 2,
     patrolSpeed: 2.9,
     chaseSpeed: 4.9,
@@ -206,6 +206,21 @@ export const DIFFICULTY_CONFIG: Record<Difficulty, DifficultyConfig> = {
     staminaDrain: 0.27,
     staminaRegenMove: 0.14,
     staminaRegenIdle: 0.22,
+  },
+  nightmare: {
+    label: 'Nightmare',
+    tagline: 'Pitch-dark school · 1 chance · Hardest escapes',
+    maxCaptures: 1,
+    patrolSpeed: 3.15,
+    chaseSpeed: 5.2,
+    speedPerCapture: 0.6,
+    sightDist: 17.8,
+    hearingMult: 1.4,
+    searchDuration: 5.4,
+    pauseBonus: -0.55,
+    staminaDrain: 0.29,
+    staminaRegenMove: 0.13,
+    staminaRegenIdle: 0.2,
   },
 };
 

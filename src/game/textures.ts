@@ -26,6 +26,10 @@ export interface SchoolTextureLibrary {
   wallClock: THREE.CanvasTexture;
   trophyCase: THREE.CanvasTexture;
   shadowDisc: THREE.CanvasTexture;
+  bloodPool: THREE.CanvasTexture;
+  bloodTrail: THREE.CanvasTexture;
+  bloodHandprints: THREE.CanvasTexture;
+  makeBloodTextTexture: (text: string) => THREE.CanvasTexture;
   makeSignTexture: (label: string, sub?: string) => THREE.CanvasTexture;
   dispose: () => void;
 }
@@ -738,6 +742,157 @@ export function createSchoolTextures(renderer: THREE.WebGLRenderer): SchoolTextu
     return track(finalizeTex(c, maxAniso));
   };
 
+  // Nightmare Gore 1: Irregular dark-crimson floor puddle & splatters
+  const bloodPool = (() => {
+    const [c, ctx] = makeHiResCanvas(512, 512, 1);
+    ctx.clearRect(0, 0, 512, 512);
+    // Main layered dried clots
+    for (let layer = 0; layer < 4; layer++) {
+      const rBase = 135 - layer * 26;
+      const g = ctx.createRadialGradient(256, 256, rBase * 0.1, 256, 256, rBase * 1.15);
+      g.addColorStop(0, layer < 2 ? 'rgba(62, 4, 5, 0.92)' : 'rgba(98, 7, 8, 0.88)');
+      g.addColorStop(0.68, 'rgba(84, 6, 7, 0.78)');
+      g.addColorStop(1, 'rgba(52, 2, 3, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      for (let i = 0; i <= 28; i++) {
+        const ang = (i / 28) * Math.PI * 2;
+        const wobble = 0.76 + Math.sin(ang * 3 + layer * 1.7) * 0.18 + Math.cos(ang * 5 - layer) * 0.12;
+        const rx = 256 + Math.cos(ang) * rBase * wobble;
+        const ry = 256 + Math.sin(ang) * rBase * (wobble * 0.92);
+        if (i === 0) ctx.moveTo(rx, ry);
+        else ctx.lineTo(rx, ry);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Splatter droplets radiating outward
+    for (let i = 0; i < 65; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 70 + Math.random() * 175;
+      const r = 2 + Math.random() * 14;
+      ctx.fillStyle = Math.random() > 0.4 ? 'rgba(92, 6, 8, 0.82)' : 'rgba(48, 3, 4, 0.88)';
+      ctx.beginPath();
+      ctx.ellipse(
+        256 + Math.cos(ang) * dist,
+        256 + Math.sin(ang) * dist,
+        r * (1 + Math.random() * 0.9),
+        r * 0.75,
+        ang,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+    return track(finalizeTex(c, maxAniso));
+  })();
+
+  // Nightmare Gore 2: Smeared body-drag streak & bloody smears for corridors
+  const bloodTrail = (() => {
+    const [c, ctx] = makeHiResCanvas(512, 256, 1);
+    ctx.clearRect(0, 0, 512, 256);
+    for (let s = 0; s < 5; s++) {
+      const yBase = 62 + s * 32 + (Math.random() - 0.5) * 14;
+      const g = ctx.createLinearGradient(0, yBase, 512, yBase);
+      g.addColorStop(0, 'rgba(68, 4, 6, 0)');
+      g.addColorStop(0.16, 'rgba(86, 5, 7, 0.78)');
+      g.addColorStop(0.55, 'rgba(112, 8, 10, 0.84)');
+      g.addColorStop(0.88, 'rgba(64, 4, 5, 0.6)');
+      g.addColorStop(1, 'rgba(45, 2, 3, 0)');
+      ctx.strokeStyle = g;
+      ctx.lineWidth = 10 + Math.random() * 18;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(14, yBase);
+      ctx.bezierCurveTo(150, yBase + (Math.random() - 0.5) * 26, 340, yBase + (Math.random() - 0.5) * 22, 498, yBase + (Math.random() - 0.5) * 16);
+      ctx.stroke();
+    }
+    // Fine splatter specks along drag edges
+    for (let i = 0; i < 90; i++) {
+      ctx.fillStyle = Math.random() > 0.3 ? 'rgba(98, 7, 9, 0.78)' : 'rgba(52, 3, 4, 0.86)';
+      ctx.beginPath();
+      ctx.arc(Math.random() * 512, 24 + Math.random() * 208, 1.5 + Math.random() * 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return track(finalizeTex(c, maxAniso));
+  })();
+
+  // Nightmare Gore 3: Smeared wall handprints & long dripping blood runs
+  const bloodHandprints = (() => {
+    const [c, ctx] = makeHiResCanvas(512, 512, 1);
+    ctx.clearRect(0, 0, 512, 512);
+    const drawHand = (hx: number, hy: number, scale: number, rot: number) => {
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(rot);
+      ctx.scale(scale, scale);
+      ctx.fillStyle = 'rgba(104, 8, 9, 0.88)';
+      // Palm
+      ctx.beginPath();
+      ctx.ellipse(0, 20, 32, 38, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // 5 fingers dragged slightly upward
+      const fingers: Array<[number, number, number, number]> = [
+        [-28, -14, 9, 28],
+        [-14, -36, 8, 38],
+        [2, -42, 8.5, 42],
+        [18, -34, 8, 36],
+        [32, -16, 7.5, 28],
+      ];
+      for (const [fx, fy, fw, fh] of fingers) {
+        ctx.beginPath();
+        ctx.ellipse(fx, fy, fw, fh, (fx * 0.008), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Vertical drips below handprint
+      for (let d = 0; d < 6; d++) {
+        const dx = -24 + d * 10 + (Math.random() - 0.5) * 6;
+        const dh = 40 + Math.random() * 140;
+        ctx.fillStyle = 'rgba(84, 5, 6, 0.78)';
+        ctx.fillRect(dx, 35, 3 + Math.random() * 5, dh);
+        ctx.beginPath();
+        ctx.arc(dx + 2.5, 35 + dh, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+    drawHand(175, 165, 1.1, -0.18);
+    drawHand(335, 225, 0.92, 0.22);
+    // Horizontal streak smear
+    for (let i = 0; i < 40; i++) {
+      ctx.fillStyle = 'rgba(88, 6, 8, 0.58)';
+      ctx.beginPath();
+      ctx.arc(80 + Math.random() * 350, 90 + Math.random() * 340, 2 + Math.random() * 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return track(finalizeTex(c, maxAniso));
+  })();
+
+  // Nightmare Gore 4: Scratched dripping crimson warning text on walls
+  const makeBloodTextTexture = (text: string): THREE.CanvasTexture => {
+    const [c, ctx] = makeHiResCanvas(512, 256, 1);
+    ctx.clearRect(0, 0, 512, 256);
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 74px Georgia, serif';
+    ctx.fillStyle = 'rgba(130, 8, 10, 0.92)';
+    ctx.fillText(text, 256, 118);
+    ctx.strokeStyle = 'rgba(54, 2, 4, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.strokeText(text, 256, 118);
+    // Dripping trails beneath letters
+    for (let i = 0; i < 24; i++) {
+      const dx = 65 + Math.random() * 380;
+      const dy = 112 + Math.random() * 14;
+      const dh = 18 + Math.random() * 98;
+      ctx.fillStyle = Math.random() > 0.35 ? 'rgba(110, 7, 9, 0.82)' : 'rgba(65, 3, 5, 0.88)';
+      ctx.fillRect(dx, dy, 2.5 + Math.random() * 4, dh);
+      ctx.beginPath();
+      ctx.arc(dx + 2, dy + dh, 3 + Math.random() * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return track(finalizeTex(c, maxAniso));
+  };
+
   return {
     wallCorridor,
     wallClassroom,
@@ -764,6 +919,10 @@ export function createSchoolTextures(renderer: THREE.WebGLRenderer): SchoolTextu
     wallClock,
     trophyCase,
     shadowDisc,
+    bloodPool,
+    bloodTrail,
+    bloodHandprints,
+    makeBloodTextTexture,
     makeSignTexture,
     dispose: () => {
       disposables.forEach((t) => t.dispose());
