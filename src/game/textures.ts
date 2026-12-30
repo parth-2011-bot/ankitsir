@@ -21,6 +21,10 @@ export interface SchoolTextureLibrary {
   posterTrig: THREE.CanvasTexture;
   posterDiscipline: THREE.CanvasTexture;
   posterTimetable: THREE.CanvasTexture;
+  bookshelf: THREE.CanvasTexture;
+  windowNight: THREE.CanvasTexture;
+  wallClock: THREE.CanvasTexture;
+  trophyCase: THREE.CanvasTexture;
   shadowDisc: THREE.CanvasTexture;
   makeSignTexture: (label: string, sub?: string) => THREE.CanvasTexture;
   dispose: () => void;
@@ -35,6 +39,9 @@ function finalizeTex(
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = anisotropy;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   if (repeatX !== 1 || repeatY !== 1) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
@@ -44,14 +51,34 @@ function finalizeTex(
   return tex;
 }
 
-function addGrime(ctx: CanvasRenderingContext2D, w: number, h: number, count: number, alpha = 0.06): void {
+function makeHiResCanvas(baseW: number, baseH: number, scale = 2): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const c = document.createElement('canvas');
+  c.width = baseW * scale;
+  c.height = baseH * scale;
+  const ctx = c.getContext('2d')!;
+  ctx.scale(scale, scale);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  return [c, ctx];
+}
+
+function addGrime(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  count: number,
+  alpha = 0.06
+): void {
   for (let i = 0; i < count; i++) {
     const x = Math.random() * w;
     const y = Math.random() * h;
-    const r = 6 + Math.random() * 40;
+    const r = 8 + Math.random() * 44;
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    const dark = Math.random() > 0.35;
-    g.addColorStop(0, dark ? `rgba(18, 22, 18, ${alpha})` : `rgba(210, 200, 180, ${alpha * 0.5})`);
+    const dark = Math.random() > 0.3;
+    g.addColorStop(
+      0,
+      dark ? `rgba(14, 18, 16, ${alpha})` : `rgba(218, 208, 186, ${alpha * 0.45})`
+    );
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -60,287 +87,400 @@ function addGrime(ctx: CanvasRenderingContext2D, w: number, h: number, count: nu
   }
 }
 
+function addCracks(ctx: CanvasRenderingContext2D, w: number, h: number, count: number): void {
+  ctx.strokeStyle = 'rgba(18, 22, 20, 0.32)';
+  ctx.lineWidth = 0.9;
+  for (let i = 0; i < count; i++) {
+    let x = Math.random() * w;
+    let y = Math.random() * h;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    const segs = 4 + Math.floor(Math.random() * 5);
+    for (let s = 0; s < segs; s++) {
+      x += (Math.random() - 0.5) * 32;
+      y += 10 + Math.random() * 30;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+}
+
 export function createSchoolTextures(renderer: THREE.WebGLRenderer): SchoolTextureLibrary {
-  const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  // Higher anisotropic filtering keeps angled floor/wall textures crisp at virtually zero frame cost
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const disposables: THREE.Texture[] = [];
   const track = (t: THREE.CanvasTexture): THREE.CanvasTexture => {
     disposables.push(t);
     return t;
   };
 
-  // 1. Iconic Indian school corridor wall (lower dark teal/green wainscot + upper faded cream plaster)
-  const makeTwoToneWall = (upper: string, lower: string, stripe: string): THREE.CanvasTexture => {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 512;
-    const ctx = c.getContext('2d')!;
+  // 1. Razor-sharp 1024x1024 weathered Indian school two-tone walls
+  const makeTwoToneWall = (
+    upper: string,
+    lower: string,
+    stripe: string,
+    peelColor: string
+  ): THREE.CanvasTexture => {
+    const [c, ctx] = makeHiResCanvas(512, 512, 2);
     ctx.fillStyle = upper;
-    ctx.fillRect(0, 0, 512, 310);
-    ctx.fillStyle = lower;
-    ctx.fillRect(0, 310, 512, 202);
-    ctx.fillStyle = stripe;
-    ctx.fillRect(0, 304, 512, 10);
-    // Subtle peeling plaster & damp streaks
-    addGrime(ctx, 512, 512, 110, 0.14);
-    for (let i = 0; i < 20; i++) {
-      const sx = Math.random() * 512;
-      ctx.fillStyle = 'rgba(14, 18, 14, 0.16)';
-      ctx.fillRect(sx, 0, 4 + Math.random() * 8, 60 + Math.random() * 210);
+    ctx.fillRect(0, 0, 512, 306);
+
+    for (let x = 0; x < 512; x += 4) {
+      ctx.fillStyle =
+        x % 8 === 0 ? 'rgba(255,255,240,0.025)' : 'rgba(10,14,12,0.032)';
+      ctx.fillRect(x, 0, 2, 306);
     }
-    // Baseboard grime
-    const bg = ctx.createLinearGradient(0, 410, 0, 512);
+    // Fine plaster stipple
+    for (let i = 0; i < 1400; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,250,235,0.045)' : 'rgba(12,16,14,0.05)';
+      ctx.fillRect(Math.random() * 512, Math.random() * 306, 1.5, 1.5);
+    }
+
+    // Lower institutional oil-painted dado
+    ctx.fillStyle = lower;
+    ctx.fillRect(0, 306, 512, 206);
+    for (let i = 0; i < 48; i++) {
+      ctx.fillStyle = 'rgba(12, 16, 14, 0.14)';
+      ctx.fillRect(Math.random() * 512, 320 + Math.random() * 165, 16 + Math.random() * 64, 1.5);
+    }
+
+    // Crisp painted border stripe & top highlight
+    ctx.fillStyle = stripe;
+    ctx.fillRect(0, 298, 512, 12);
+    ctx.fillStyle = 'rgba(220, 214, 196, 0.16)';
+    ctx.fillRect(0, 296, 512, 2.5);
+
+    // Peeling plaster patches near ceiling & dado line
+    for (let i = 0; i < 18; i++) {
+      ctx.fillStyle = peelColor;
+      ctx.beginPath();
+      const px = Math.random() * 512;
+      const py = i % 2 === 0 ? 12 + Math.random() * 65 : 260 + Math.random() * 44;
+      ctx.ellipse(px, py, 9 + Math.random() * 22, 5 + Math.random() * 12, Math.random(), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Ceiling damp shadow
+    const topGrad = ctx.createLinearGradient(0, 0, 0, 108);
+    topGrad.addColorStop(0, 'rgba(12, 16, 14, 0.56)');
+    topGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = topGrad;
+    ctx.fillRect(0, 0, 512, 108);
+
+    // Fine damp streaks
+    for (let i = 0; i < 28; i++) {
+      const sx = Math.random() * 512;
+      ctx.fillStyle = 'rgba(12, 18, 16, 0.13)';
+      ctx.fillRect(sx, 0, 1.5 + Math.random() * 5, 50 + Math.random() * 200);
+    }
+
+    addGrime(ctx, 512, 512, 130, 0.12);
+    addCracks(ctx, 512, 300, 9);
+
+    // Skirting / baseboard
+    ctx.fillStyle = '#141917';
+    ctx.fillRect(0, 480, 512, 32);
+    const bg = ctx.createLinearGradient(0, 415, 0, 482);
     bg.addColorStop(0, 'rgba(0,0,0,0)');
-    bg.addColorStop(1, 'rgba(6,8,6,0.72)');
+    bg.addColorStop(1, 'rgba(4,6,5,0.68)');
     ctx.fillStyle = bg;
-    ctx.fillRect(0, 410, 512, 102);
+    ctx.fillRect(0, 415, 512, 67);
     return track(finalizeTex(c, maxAniso, 2, 1));
   };
 
-  const wallCorridor = makeTwoToneWall('#7f7a6d', '#24332d', '#151f1b');
-  const wallClassroom = makeTwoToneWall('#878271', '#2f3a31', '#1a211b');
-  const wallLab = makeTwoToneWall('#7c8582', '#263338', '#151d21');
+  const wallCorridor = makeTwoToneWall('#8c8676', '#22332c', '#121c18', 'rgba(84, 78, 66, 0.42)');
+  const wallClassroom = makeTwoToneWall('#928d7a', '#2c382f', '#18201a', 'rgba(92, 86, 72, 0.36)');
+  const wallLab = makeTwoToneWall('#838d8a', '#223238', '#121c21', 'rgba(72, 80, 80, 0.36)');
 
-  // Washroom tiled wall
+  // 2. Crisp 1024x1024 Washroom tiled wall
   const wallWashroom = (() => {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 512;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#737c7d';
+    const [c, ctx] = makeHiResCanvas(512, 512, 2);
+    ctx.fillStyle = '#5c6668';
     ctx.fillRect(0, 0, 512, 512);
-    ctx.strokeStyle = 'rgba(20, 26, 28, 0.6)';
-    ctx.lineWidth = 3;
-    for (let x = 0; x <= 512; x += 64) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, 512);
-      ctx.stroke();
+    for (let y = 0; y < 512; y += 64) {
+      for (let x = 0; x < 512; x += 64) {
+        const lower = y >= 256;
+        const tint = ((x + y) / 64) % 2 === 0 ? 7 : -7;
+        ctx.fillStyle = lower
+          ? `rgb(${56 + tint}, ${74 + tint}, ${80 + tint})`
+          : `rgb(${124 + tint}, ${134 + tint}, ${134 + tint})`;
+        ctx.fillRect(x + 1.5, y + 1.5, 61, 61);
+        // Subtle ceramic bevel highlight
+        ctx.strokeStyle = 'rgba(220,232,232,0.08)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 3, y + 3, 58, 58);
+      }
     }
-    for (let y = 0; y <= 512; y += 64) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(512, y);
-      ctx.stroke();
-    }
-    ctx.fillStyle = 'rgba(35, 50, 58, 0.4)';
-    ctx.fillRect(0, 256, 512, 256);
-    addGrime(ctx, 512, 512, 120, 0.16);
+    ctx.fillStyle = '#1c262a';
+    ctx.fillRect(0, 252, 512, 8);
+    addGrime(ctx, 512, 512, 145, 0.14);
+    addCracks(ctx, 512, 512, 6);
     return track(finalizeTex(c, maxAniso, 3, 1));
   })();
 
-  // Terrazzo / mosaic Indian school corridor floor
+  // 3. Razor-sharp 1024x1024 Kota/Terrazzo corridor floor
   const floorTerrazzo = (() => {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 512;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#47453f';
+    const [c, ctx] = makeHiResCanvas(512, 512, 2);
+    ctx.fillStyle = '#2d2b27';
     ctx.fillRect(0, 0, 512, 512);
-    // Tile grid
     for (let ty = 0; ty < 4; ty++) {
       for (let tx = 0; tx < 4; tx++) {
-        ctx.fillStyle = (tx + ty) % 2 === 0 ? '#4e4b44' : '#403d37';
-        ctx.fillRect(tx * 128 + 2, ty * 128 + 2, 124, 124);
+        ctx.fillStyle = (tx + ty) % 2 === 0 ? '#57534a' : '#44413a';
+        ctx.fillRect(tx * 128 + 2.5, ty * 128 + 2.5, 123, 123);
+        ctx.strokeStyle = 'rgba(222, 214, 196, 0.1)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(tx * 128 + 4.5, ty * 128 + 4.5, 119, 119);
       }
     }
-    // Stone chips
-    const chipColors = ['#a8a190', '#48453e', '#d2c8b0', '#5a4d3f', '#8e8a7d'];
-    for (let i = 0; i < 1600; i++) {
+    const chipColors = ['#b8b09c', '#3c3932', '#dad2bc', '#655748', '#989283', '#262521'];
+    for (let i = 0; i < 4200; i++) {
       ctx.fillStyle = chipColors[i % chipColors.length];
-      const x = Math.random() * 512;
-      const y = Math.random() * 512;
-      ctx.fillRect(x, y, 2 + Math.random() * 4, 2 + Math.random() * 3);
+      ctx.fillRect(Math.random() * 512, Math.random() * 512, 1.4 + Math.random() * 2.6, 1.2 + Math.random() * 2.4);
     }
-    addGrime(ctx, 512, 512, 60, 0.09);
+    addGrime(ctx, 512, 512, 90, 0.1);
     return track(finalizeTex(c, maxAniso, 10, 4));
   })();
 
+  // Crisp 1024x1024 classroom tile floor
   const floorClassroom = (() => {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 512;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#625f58';
+    const [c, ctx] = makeHiResCanvas(512, 512, 2);
+    ctx.fillStyle = '#3f3d37';
     ctx.fillRect(0, 0, 512, 512);
-    ctx.strokeStyle = 'rgba(28, 26, 22, 0.45)';
-    ctx.lineWidth = 2;
-    for (let i = 0; i <= 512; i += 128) {
-      ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i, 512);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(0, i);
-      ctx.lineTo(512, i);
-      ctx.stroke();
+    for (let y = 0; y < 512; y += 128) {
+      for (let x = 0; x < 512; x += 128) {
+        const shift = ((x + y) / 128) % 2 === 0 ? 6 : -6;
+        ctx.fillStyle = `rgb(${100 + shift}, ${96 + shift}, ${87 + shift})`;
+        ctx.fillRect(x + 2, y + 2, 124, 124);
+        ctx.strokeStyle = 'rgba(215, 208, 190, 0.08)';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(x + 4, y + 4, 120, 120);
+      }
     }
-    addGrime(ctx, 512, 512, 90, 0.09);
+    for (let i = 0; i < 1800; i++) {
+      ctx.fillStyle = 'rgba(18, 16, 14, 0.18)';
+      ctx.fillRect(Math.random() * 512, Math.random() * 512, 1.5, 1.5);
+    }
+    addGrime(ctx, 512, 512, 115, 0.09);
     return track(finalizeTex(c, maxAniso, 4, 4));
   })();
 
+  // Crisp 512x512 washroom mosaic floor
   const floorWashroom = (() => {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
-    const ctx = c.getContext('2d')!;
+    const [c, ctx] = makeHiResCanvas(256, 256, 2);
+    ctx.fillStyle = '#293235';
+    ctx.fillRect(0, 0, 256, 256);
     for (let y = 0; y < 8; y++) {
       for (let x = 0; x < 8; x++) {
         ctx.fillStyle = (x + y) % 2 === 0 ? '#5c727a' : '#7b8c91';
-        ctx.fillRect(x * 32, y * 32, 31, 31);
+        ctx.fillRect(x * 32 + 1, y * 32 + 1, 30, 30);
       }
     }
-    addGrime(ctx, 256, 256, 50, 0.12);
+    addGrime(ctx, 256, 256, 65, 0.13);
     return track(finalizeTex(c, maxAniso, 5, 5));
   })();
 
+  // Outdoor asphalt 512x512
   const floorOutdoor = (() => {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 512;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#262b2d';
+    const [c, ctx] = makeHiResCanvas(512, 512, 1);
+    ctx.fillStyle = '#22282b';
     ctx.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 2000; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(90,100,110,0.22)' : 'rgba(10,12,14,0.3)';
-      ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
+    for (let i = 0; i < 2800; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(92,104,114,0.24)' : 'rgba(8,10,12,0.34)';
+      ctx.fillRect(Math.random() * 512, Math.random() * 512, 2.5, 2.5);
     }
+    addGrime(ctx, 512, 512, 40, 0.12);
     return track(finalizeTex(c, maxAniso, 8, 8));
   })();
 
+  // Ceiling plaster 512x512
   const ceilingPlaster = (() => {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 512;
-    const ctx = c.getContext('2d')!;
+    const [c, ctx] = makeHiResCanvas(512, 512, 1);
     ctx.fillStyle = '#8b887e';
     ctx.fillRect(0, 0, 512, 512);
-    addGrime(ctx, 512, 512, 85, 0.12);
+    for (let i = 0; i < 6; i++) {
+      ctx.strokeStyle = 'rgba(52, 48, 36, 0.22)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.ellipse(
+        60 + Math.random() * 390,
+        60 + Math.random() * 390,
+        35 + Math.random() * 50,
+        24 + Math.random() * 35,
+        Math.random(),
+        0,
+        Math.PI * 2
+      );
+      ctx.stroke();
+    }
+    addGrime(ctx, 512, 512, 100, 0.12);
     return track(finalizeTex(c, maxAniso, 6, 4));
   })();
 
+  // Sharp 512x512 wood desk grain
   const woodDesk = (() => {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#6f4e32';
+    const [c, ctx] = makeHiResCanvas(256, 256, 2);
+    ctx.fillStyle = '#6c4b30';
     ctx.fillRect(0, 0, 256, 256);
-    for (let y = 0; y < 256; y += 3) {
-      ctx.fillStyle = `rgba(38, 22, 10, ${0.08 + Math.random() * 0.14})`;
-      ctx.fillRect(0, y, 256, 1 + Math.random() * 2);
+    for (let y = 0; y < 256; y += 2) {
+      ctx.fillStyle = `rgba(34, 18, 8, ${0.08 + Math.random() * 0.16})`;
+      ctx.fillRect(0, y, 256, 0.9 + Math.random() * 1.4);
     }
-    // Scratches / student ink doodles
-    ctx.strokeStyle = 'rgba(20, 14, 10, 0.25)';
-    for (let i = 0; i < 20; i++) {
+    ctx.strokeStyle = 'rgba(18, 12, 8, 0.34)';
+    ctx.lineWidth = 0.8;
+    for (let i = 0; i < 36; i++) {
       ctx.beginPath();
       const x = Math.random() * 256;
       const y = Math.random() * 256;
       ctx.moveTo(x, y);
-      ctx.lineTo(x + Math.random() * 40 - 20, y + Math.random() * 8 - 4);
+      ctx.lineTo(x + Math.random() * 44 - 22, y + Math.random() * 10 - 5);
       ctx.stroke();
     }
+    ctx.fillStyle = 'rgba(20, 32, 65, 0.18)';
+    ctx.fillRect(36, 82, 42, 6);
+    ctx.fillRect(156, 182, 24, 5);
     return track(finalizeTex(c, maxAniso));
   })();
 
+  // Sharp 512x1024 wooden classroom door
   const woodDoor = (() => {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 512;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#533925';
+    const [c, ctx] = makeHiResCanvas(256, 512, 2);
+    ctx.fillStyle = '#563b25';
     ctx.fillRect(0, 0, 256, 512);
-    ctx.strokeStyle = '#2d1e12';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(20, 24, 216, 200);
-    ctx.strokeRect(20, 250, 216, 232);
-    ctx.fillStyle = '#47301e';
-    ctx.fillRect(32, 36, 192, 176);
-    ctx.fillRect(32, 262, 192, 208);
-    // Slight glass transom top bar
-    ctx.fillStyle = '#223033';
-    ctx.fillRect(42, 48, 172, 68);
-    addGrime(ctx, 256, 512, 40, 0.12);
-    return track(finalizeTex(c, maxAniso));
-  })();
-
-  const lockerSteel = (() => {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 512;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#4e595e';
-    ctx.fillRect(0, 0, 256, 512);
-    ctx.strokeStyle = '#2c3438';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(8, 8, 240, 496);
-    // Iconic Godrej almirah / locker vents
-    ctx.fillStyle = '#1f2528';
-    for (let i = 0; i < 6; i++) {
-      ctx.fillRect(44, 62 + i * 16, 168, 7);
-      ctx.fillRect(44, 340 + i * 16, 168, 7);
+    for (let x = 0; x < 256; x += 4) {
+      ctx.fillStyle = 'rgba(26, 15, 7, 0.12)';
+      ctx.fillRect(x, 0, 1.5, 512);
     }
-    ctx.fillStyle = '#9aa3a8';
-    ctx.fillRect(198, 236, 12, 42);
-    addGrime(ctx, 256, 512, 45, 0.14);
+    ctx.strokeStyle = '#2a1b10';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(22, 24, 212, 200);
+    ctx.strokeRect(22, 248, 212, 236);
+    ctx.fillStyle = '#47301e';
+    ctx.fillRect(34, 36, 188, 176);
+    ctx.fillRect(34, 260, 188, 212);
+    ctx.fillStyle = '#213136';
+    ctx.fillRect(42, 48, 172, 82);
+    ctx.fillStyle = 'rgba(165, 195, 195, 0.14)';
+    ctx.fillRect(42, 48, 172, 26);
+    ctx.strokeStyle = '#181e20';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(128, 48);
+    ctx.lineTo(128, 130);
+    ctx.stroke();
+    ctx.fillStyle = '#2d2d2a';
+    ctx.fillRect(0, 470, 256, 42);
+    addGrime(ctx, 256, 512, 45, 0.12);
     return track(finalizeTex(c, maxAniso));
   })();
 
+  // Sharp 512x1024 Godrej steel almirah / locker
+  const lockerSteel = (() => {
+    const [c, ctx] = makeHiResCanvas(256, 512, 2);
+    ctx.fillStyle = '#4d585d';
+    ctx.fillRect(0, 0, 256, 512);
+    const rust = ctx.createLinearGradient(0, 410, 0, 512);
+    rust.addColorStop(0, 'rgba(78, 36, 18, 0)');
+    rust.addColorStop(1, 'rgba(66, 28, 12, 0.55)');
+    ctx.fillStyle = rust;
+    ctx.fillRect(0, 410, 256, 102);
+
+    ctx.strokeStyle = '#262e32';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(8, 8, 240, 496);
+    ctx.fillStyle = '#1c2225';
+    ctx.fillRect(126, 16, 4, 480);
+    for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = '#191f22';
+      ctx.fillRect(36, 58 + i * 16, 76, 7);
+      ctx.fillRect(144, 58 + i * 16, 76, 7);
+      ctx.fillRect(36, 344 + i * 16, 76, 7);
+      ctx.fillRect(144, 344 + i * 16, 76, 7);
+    }
+    ctx.fillStyle = '#a4adb2';
+    ctx.fillRect(112, 224, 12, 54);
+    ctx.fillRect(134, 224, 12, 54);
+    ctx.fillStyle = '#26282a';
+    ctx.beginPath();
+    ctx.arc(138, 260, 4, 0, Math.PI * 2);
+    ctx.fill();
+    addGrime(ctx, 256, 512, 55, 0.13);
+    return track(finalizeTex(c, maxAniso));
+  })();
+
+  // Iron collapsible gate 512x512
   const ironGate = (() => {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 512;
-    const ctx = c.getContext('2d')!;
+    const [c, ctx] = makeHiResCanvas(512, 512, 1);
     ctx.clearRect(0, 0, 512, 512);
-    ctx.fillStyle = '#23282c';
-    // Horizontal bars
-    ctx.fillRect(0, 0, 512, 22);
-    ctx.fillRect(0, 245, 512, 18);
-    ctx.fillRect(0, 488, 512, 24);
-    // Vertical collapsible pickets
+    ctx.fillStyle = '#1f2428';
+    ctx.fillRect(0, 0, 512, 24);
+    ctx.fillRect(0, 242, 512, 20);
+    ctx.fillRect(0, 486, 512, 26);
     for (let x = 0; x < 512; x += 48) {
-      ctx.fillStyle = '#293035';
+      ctx.fillStyle = '#262d32';
       ctx.fillRect(x, 0, 14, 512);
-      ctx.strokeStyle = '#1a1e21';
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#181c1f';
+      ctx.lineWidth = 4.5;
       ctx.beginPath();
-      ctx.moveTo(x + 7, 22);
-      ctx.lineTo(x + 41, 245);
-      ctx.lineTo(x + 7, 488);
+      ctx.moveTo(x + 7, 24);
+      ctx.lineTo(x + 41, 242);
+      ctx.lineTo(x + 7, 486);
       ctx.stroke();
     }
     return track(finalizeTex(c, maxAniso));
   })();
 
-  // Chalkboard texture with Class 10 Maths
+  // 4. Ultra-sharp 2048x1024 Chalkboard
   const chalkboard = (() => {
-    const c = document.createElement('canvas');
-    c.width = 1024;
-    c.height = 512;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#162922';
+    const [c, ctx] = makeHiResCanvas(1024, 512, 2);
+    ctx.fillStyle = '#14261f';
     ctx.fillRect(0, 0, 1024, 512);
-    // Chalk dust smudges
-    for (let i = 0; i < 45; i++) {
-      ctx.fillStyle = 'rgba(220, 232, 225, 0.035)';
+    for (let i = 0; i < 70; i++) {
+      ctx.fillStyle = 'rgba(220, 234, 224, 0.036)';
       ctx.beginPath();
-      ctx.ellipse(Math.random() * 1024, Math.random() * 512, 40 + Math.random() * 100, 18 + Math.random() * 40, Math.random(), 0, Math.PI * 2);
+      ctx.ellipse(
+        Math.random() * 1024,
+        Math.random() * 512,
+        45 + Math.random() * 115,
+        18 + Math.random() * 42,
+        Math.random(),
+        0,
+        Math.PI * 2
+      );
       ctx.fill();
     }
-    ctx.fillStyle = 'rgba(235, 240, 235, 0.85)';
-    ctx.font = 'bold 42px Georgia, serif';
-    ctx.fillText('CLASS X — MATHEMATICS', 60, 78);
-    ctx.font = '32px monospace';
-    ctx.fillText('aₙ = a + (n − 1)d', 60, 165);
-    ctx.fillText('sin²θ + cos²θ = 1', 530, 165);
-    ctx.fillText('D = b² − 4ac', 60, 245);
-    ctx.fillText('Sₙ = (n/2)[2a + (n−1)d]', 530, 245);
-    ctx.fillStyle = 'rgba(240, 200, 120, 0.9)';
+    ctx.fillStyle = 'rgba(238, 242, 238, 0.9)';
     ctx.font = 'bold 40px Georgia, serif';
-    ctx.fillText('SUBMIT LAB MANUAL TODAY!', 180, 380);
+    ctx.fillText('CLASS X — MATHEMATICS', 56, 74);
+    ctx.fillStyle = 'rgba(235, 240, 235, 0.7)';
+    ctx.font = '22px monospace';
+    ctx.fillText('Date: 14 / 11    Period: LAST', 640, 72);
+
+    ctx.fillStyle = 'rgba(238, 242, 238, 0.85)';
+    ctx.font = '30px monospace';
+    ctx.fillText('aₙ = a + (n − 1)d', 56, 154);
+    ctx.fillText('sin²θ + cos²θ = 1', 500, 154);
+    ctx.fillText('D = b² − 4ac', 56, 224);
+    ctx.fillText('x = [−b ± √D] / 2a', 500, 224);
+
+    ctx.strokeStyle = 'rgba(228, 235, 228, 0.78)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(860, 290);
+    ctx.lineTo(956, 290);
+    ctx.lineTo(956, 165);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.font = '18px monospace';
+    ctx.fillText('θ', 874, 282);
+    ctx.fillText('H', 892, 220);
+
+    ctx.fillStyle = 'rgba(244, 198, 118, 0.94)';
+    ctx.font = 'bold 40px Georgia, serif';
+    ctx.fillText('SUBMIT LAB MANUAL TODAY!', 140, 368);
     ctx.font = '26px sans-serif';
-    ctx.fillStyle = 'rgba(220, 225, 220, 0.7)';
-    ctx.fillText('NO EXCUSES.  — MATHS DEPT.', 300, 442);
-    // Wooden border
+    ctx.fillStyle = 'rgba(226, 128, 122, 0.85)';
+    ctx.fillText('NO EXCUSES.  — ANKIT SIR', 250, 428);
+
     ctx.strokeStyle = '#4c321c';
     ctx.lineWidth = 24;
     ctx.strokeRect(0, 0, 1024, 512);
@@ -348,14 +488,11 @@ export function createSchoolTextures(renderer: THREE.WebGLRenderer): SchoolTextu
   })();
 
   const chalkboardExam = (() => {
-    const c = document.createElement('canvas');
-    c.width = 1024;
-    c.height = 512;
-    const ctx = c.getContext('2d')!;
+    const [c, ctx] = makeHiResCanvas(1024, 512, 1);
     ctx.fillStyle = '#12221c';
     ctx.fillRect(0, 0, 1024, 512);
-    for (let i = 0; i < 40; i++) {
-      ctx.fillStyle = 'rgba(220, 232, 225, 0.03)';
+    for (let i = 0; i < 45; i++) {
+      ctx.fillStyle = 'rgba(220, 232, 225, 0.032)';
       ctx.beginPath();
       ctx.ellipse(Math.random() * 1024, Math.random() * 512, 60, 25, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -366,45 +503,47 @@ export function createSchoolTextures(renderer: THREE.WebGLRenderer): SchoolTextu
     return track(finalizeTex(c, maxAniso));
   })();
 
+  // 5. Crisp 1024x512 Noticeboard
   const noticeBoard = (() => {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 256;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#6f5133';
+    const [c, ctx] = makeHiResCanvas(512, 256, 2);
+    ctx.fillStyle = '#684c30';
     ctx.fillRect(0, 0, 512, 256);
-    ctx.strokeStyle = '#382516';
+    addGrime(ctx, 512, 256, 35, 0.14);
+    ctx.strokeStyle = '#312012';
     ctx.lineWidth = 14;
     ctx.strokeRect(0, 0, 512, 256);
-    // Pinned circular sheets
     const sheets = [
-      { x: 34, y: 32, w: 120, h: 155, bg: '#dfd8c3', title: 'NOTICE', l1: 'Class X Maths', l2: 'Lab Manual', l3: 'DUE NOW!' },
-      { x: 185, y: 28, w: 135, h: 175, bg: '#d2d8d0', title: 'TIMETABLE', l1: '1. Maths', l2: '2. Science', l3: '3. Maths' },
-      { x: 350, y: 40, w: 128, h: 150, bg: '#e3d9c5', title: 'CIRCULAR', l1: 'Late students', l2: 'report to', l3: 'Staff Room' },
+      { x: 32, y: 28, w: 122, h: 162, rot: -0.04, bg: '#dfd8c3', title: 'NOTICE', l1: 'Class X Maths', l2: 'Lab Manual', l3: 'DUE NOW!' },
+      { x: 184, y: 26, w: 136, h: 178, rot: 0.025, bg: '#cdd5cd', title: 'TIMETABLE', l1: '1. Maths', l2: '2. Science', l3: '3. Maths' },
+      { x: 348, y: 36, w: 130, h: 158, rot: -0.03, bg: '#e3d9c5', title: 'CIRCULAR', l1: 'Late students', l2: 'report to', l3: 'Staff Room' },
     ];
     for (const s of sheets) {
+      ctx.save();
+      ctx.translate(s.x + s.w / 2, s.y + s.h / 2);
+      ctx.rotate(s.rot);
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(-s.w / 2 + 4, -s.h / 2 + 4, s.w, s.h);
       ctx.fillStyle = s.bg;
-      ctx.fillRect(s.x, s.y, s.w, s.h);
+      ctx.fillRect(-s.w / 2, -s.h / 2, s.w, s.h);
       ctx.fillStyle = '#a03030';
       ctx.beginPath();
-      ctx.arc(s.x + s.w / 2, s.y + 8, 5, 0, Math.PI * 2);
+      ctx.arc(0, -s.h / 2 + 9, 5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#242424';
+      ctx.fillStyle = '#202020';
       ctx.font = 'bold 14px sans-serif';
-      ctx.fillText(s.title, s.x + 12, s.y + 34);
+      ctx.fillText(s.title, -s.w / 2 + 12, -s.h / 2 + 34);
       ctx.font = '12px sans-serif';
-      ctx.fillText(s.l1, s.x + 12, s.y + 66);
-      ctx.fillText(s.l2, s.x + 12, s.y + 90);
-      ctx.fillText(s.l3, s.x + 12, s.y + 114);
+      ctx.fillText(s.l1, -s.w / 2 + 12, -s.h / 2 + 66);
+      ctx.fillText(s.l2, -s.w / 2 + 12, -s.h / 2 + 90);
+      ctx.fillText(s.l3, -s.w / 2 + 12, -s.h / 2 + 114);
+      ctx.restore();
     }
     return track(finalizeTex(c, maxAniso));
   })();
 
+  // Crisp 512x768 Posters
   const makePoster = (title: string, lines: string[], bg: string, fg: string): THREE.CanvasTexture => {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 384;
-    const ctx = c.getContext('2d')!;
+    const [c, ctx] = makeHiResCanvas(256, 384, 2);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 256, 384);
     ctx.strokeStyle = fg;
@@ -415,15 +554,15 @@ export function createSchoolTextures(renderer: THREE.WebGLRenderer): SchoolTextu
     ctx.textAlign = 'center';
     ctx.fillText(title, 128, 66);
     ctx.font = '18px monospace';
-    lines.forEach((l, i) => ctx.fillText(l, 128, 126 + i * 38));
-    addGrime(ctx, 256, 384, 30, 0.08);
+    lines.forEach((l, i) => ctx.fillText(l, 128, 128 + i * 38));
+    addGrime(ctx, 256, 384, 34, 0.1);
     return track(finalizeTex(c, maxAniso));
   };
 
   const posterPeriodic = makePoster(
     'PERIODIC TABLE',
     ['H   He', 'Li Be B C N O', 'Na Mg Al Si P', 'K  Ca  Fe  Cu', 'Isopropyl: C₃H₈O'],
-    '#cfd4c9',
+    '#ccd2c6',
     '#1f323c'
   );
   const posterTrig = makePoster(
@@ -445,12 +584,131 @@ export function createSchoolTextures(renderer: THREE.WebGLRenderer): SchoolTextu
     '#252e33'
   );
 
+  // 6. Crisp 1024x1024 Packed Library Bookshelf
+  const bookshelf = (() => {
+    const [c, ctx] = makeHiResCanvas(512, 512, 2);
+    ctx.fillStyle = '#2a1d12';
+    ctx.fillRect(0, 0, 512, 512);
+    const spineColors = ['#4d2222', '#23382c', '#293242', '#5c4628', '#3c2b3b', '#52493d', '#2d3f3c'];
+    for (let row = 0; row < 5; row++) {
+      const sy = row * 100 + 8;
+      ctx.fillStyle = '#4e3520';
+      ctx.fillRect(0, sy + 80, 512, 16);
+      let bx = 10;
+      while (bx < 492) {
+        const bw = 12 + Math.floor(Math.random() * 14);
+        const bh = 58 + Math.floor(Math.random() * 20);
+        if (Math.random() < 0.08) {
+          bx += 22;
+          continue;
+        }
+        ctx.fillStyle = spineColors[Math.floor(Math.random() * spineColors.length)];
+        ctx.fillRect(bx, sy + 80 - bh, bw - 1, bh);
+        ctx.fillStyle = 'rgba(215, 200, 165, 0.3)';
+        ctx.fillRect(bx + 2, sy + 80 - bh + 12, bw - 5, 3);
+        ctx.fillRect(bx + 2, sy + 80 - 16, bw - 5, 2);
+        bx += bw;
+      }
+    }
+    ctx.strokeStyle = '#382515';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(0, 0, 512, 512);
+    addGrime(ctx, 512, 512, 55, 0.14);
+    return track(finalizeTex(c, maxAniso));
+  })();
+
+  // 7. Crisp 512x512 Night Window with iron grilles
+  const windowNight = (() => {
+    const [c, ctx] = makeHiResCanvas(256, 256, 2);
+    const sky = ctx.createLinearGradient(0, 0, 0, 256);
+    sky.addColorStop(0, '#132233');
+    sky.addColorStop(0.65, '#1e3247');
+    sky.addColorStop(1, '#101a24');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, 256, 256);
+    const mg = ctx.createRadialGradient(190, 56, 6, 190, 56, 78);
+    mg.addColorStop(0, 'rgba(195, 220, 250, 0.45)');
+    mg.addColorStop(1, 'rgba(195, 220, 250, 0)');
+    ctx.fillStyle = mg;
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = '#0d1112';
+    for (let x = 28; x < 256; x += 40) ctx.fillRect(x, 0, 7, 256);
+    for (let y = 52; y < 256; y += 64) ctx.fillRect(0, y, 256, 7);
+    ctx.strokeStyle = '#2d2016';
+    ctx.lineWidth = 18;
+    ctx.strokeRect(0, 0, 256, 256);
+    return track(finalizeTex(c, maxAniso));
+  })();
+
+  // 8. Crisp 256x256 Frozen Wall Clock (11:47 PM)
+  const wallClock = (() => {
+    const [c, ctx] = makeHiResCanvas(128, 128, 2);
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.fillStyle = '#181a1a';
+    ctx.beginPath();
+    ctx.arc(64, 64, 60, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#d6cfc0';
+    ctx.beginPath();
+    ctx.arc(64, 64, 52, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      ctx.strokeStyle = '#1e1e1e';
+      ctx.lineWidth = i % 3 === 0 ? 3.5 : 1.8;
+      ctx.beginPath();
+      ctx.moveTo(64 + Math.cos(a) * 40, 64 + Math.sin(a) * 40);
+      ctx.lineTo(64 + Math.cos(a) * 48, 64 + Math.sin(a) * 48);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#181818';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(64, 64);
+    ctx.lineTo(64 + Math.cos(-1.72) * 26, 64 + Math.sin(-1.72) * 26);
+    ctx.stroke();
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(64, 64);
+    ctx.lineTo(64 + Math.cos(-2.85) * 38, 64 + Math.sin(-2.85) * 38);
+    ctx.stroke();
+    ctx.fillStyle = '#8c1d18';
+    ctx.beginPath();
+    ctx.arc(64, 64, 4, 0, Math.PI * 2);
+    ctx.fill();
+    return track(finalizeTex(c, maxAniso));
+  })();
+
+  // 9. Crisp 512x768 Trophy Cabinet
+  const trophyCase = (() => {
+    const [c, ctx] = makeHiResCanvas(256, 384, 2);
+    ctx.fillStyle = '#201812';
+    ctx.fillRect(0, 0, 256, 384);
+    for (let r = 0; r < 3; r++) {
+      const y = 36 + r * 112;
+      ctx.fillStyle = '#3b2919';
+      ctx.fillRect(16, y + 76, 224, 10);
+      for (let t = 0; t < 3; t++) {
+        const tx = 44 + t * 68;
+        ctx.fillStyle = t === 1 ? '#b89444' : '#8d9699';
+        ctx.fillRect(tx + 8, y + 58, 16, 18);
+        ctx.beginPath();
+        ctx.arc(tx + 16, y + 40, 14, 0, Math.PI);
+        ctx.fill();
+        ctx.fillRect(tx + 2, y + 26, 28, 16);
+      }
+    }
+    ctx.fillStyle = 'rgba(170, 200, 205, 0.09)';
+    ctx.fillRect(16, 16, 224, 352);
+    ctx.strokeStyle = '#47301e';
+    ctx.lineWidth = 16;
+    ctx.strokeRect(0, 0, 256, 384);
+    return track(finalizeTex(c, maxAniso));
+  })();
+
   // Contact shadow disc
   const shadowDisc = (() => {
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
-    const ctx = c.getContext('2d')!;
+    const [c, ctx] = makeHiResCanvas(128, 128, 1);
     const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
     g.addColorStop(0, 'rgba(0,0,0,0.75)');
     g.addColorStop(0.6, 'rgba(0,0,0,0.35)');
@@ -460,11 +718,9 @@ export function createSchoolTextures(renderer: THREE.WebGLRenderer): SchoolTextu
     return track(finalizeTex(c, maxAniso));
   })();
 
+  // Crisp 1024x256 Room Signage Plates
   const makeSignTexture = (label: string, sub?: string): THREE.CanvasTexture => {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 128;
-    const ctx = c.getContext('2d')!;
+    const [c, ctx] = makeHiResCanvas(512, 128, 2);
     ctx.fillStyle = '#183329';
     ctx.fillRect(0, 0, 512, 128);
     ctx.strokeStyle = '#c4a259';
@@ -503,6 +759,10 @@ export function createSchoolTextures(renderer: THREE.WebGLRenderer): SchoolTextu
     posterTrig,
     posterDiscipline,
     posterTimetable,
+    bookshelf,
+    windowNight,
+    wallClock,
+    trophyCase,
     shadowDisc,
     makeSignTexture,
     dispose: () => {

@@ -33,6 +33,9 @@ const INITIAL_HUD: HudSnapshot = {
   inventory: [],
   activeNote: null,
   captureCount: 0,
+  maxCaptures: 3,
+  difficulty: 'normal',
+  npcSpeech: null,
   teacherState: TeacherState.PATROL,
   teacherDistance: 15,
   chaseIntensity: 0,
@@ -121,6 +124,8 @@ export default function App() {
       {hud.phase === GamePhase.MENU && (
         <MainMenu
           hasSave={hud.hasSave}
+          difficulty={settings.difficulty}
+          onChangeDifficulty={(d) => handleSettingsChange({ ...settings, difficulty: d })}
           onStart={() => engineRef.current?.startNewGame()}
           onContinue={() => engineRef.current?.continueGame()}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -146,6 +151,7 @@ export default function App() {
           onTouchLook={(dx, dy) => engineRef.current?.addTouchLook(dx, dy)}
           onOpenManualCombine={() => engineRef.current?.openManualPuzzle()}
           onDropItem={(id) => engineRef.current?.dropItem(id)}
+          onDismissNpcSpeech={() => engineRef.current?.dismissNpcSpeech()}
         />
       )}
 
@@ -158,7 +164,7 @@ export default function App() {
       {hud.phase === GamePhase.CAPTURE_STING && (
         <div className="fixed inset-0 z-30 flex items-end justify-center pb-16 pointer-events-none bg-[#2a0606]/35">
           <p className="font-display text-3xl md:text-5xl tracking-wide text-[#f2dfd4] drop-shadow-lg">
-            {hud.captureCount >= 3 ? 'Final Capture.' : 'Caught.'}
+            {hud.captureCount >= hud.maxCaptures ? 'Final Capture.' : 'Caught.'}
           </p>
         </div>
       )}
@@ -215,6 +221,7 @@ export default function App() {
           failureId={hud.activeFailureEnding}
           elapsedSeconds={hud.elapsedSeconds}
           captureCount={hud.captureCount}
+          maxCaptures={hud.maxCaptures}
           studentName={hud.studentName}
           onRestart={() => engineRef.current?.startNewGame()}
           onMainMenu={() => engineRef.current?.returnToMenu()}

@@ -143,6 +143,71 @@ export interface NoteData {
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 export type TouchControlsMode = 'auto' | 'on' | 'off';
+export type Difficulty = 'easy' | 'normal' | 'hard';
+
+export interface DifficultyConfig {
+  label: string;
+  tagline: string;
+  maxCaptures: number;
+  patrolSpeed: number;
+  chaseSpeed: number;
+  speedPerCapture: number;
+  sightDist: number;
+  hearingMult: number;
+  searchDuration: number;
+  pauseBonus: number;
+  staminaDrain: number;
+  staminaRegenMove: number;
+  staminaRegenIdle: number;
+}
+
+export const DIFFICULTY_CONFIG: Record<Difficulty, DifficultyConfig> = {
+  easy: {
+    label: 'Easy',
+    tagline: 'Slower teacher · 5 chances',
+    maxCaptures: 5,
+    patrolSpeed: 1.9,
+    chaseSpeed: 3.1,
+    speedPerCapture: 0.2,
+    sightDist: 9.2,
+    hearingMult: 0.55,
+    searchDuration: 2.5,
+    pauseBonus: 1.6,
+    staminaDrain: 0.13,
+    staminaRegenMove: 0.24,
+    staminaRegenIdle: 0.38,
+  },
+  normal: {
+    label: 'Normal',
+    tagline: 'Balanced dread · 3 chances',
+    maxCaptures: 3,
+    patrolSpeed: 2.32,
+    chaseSpeed: 3.9,
+    speedPerCapture: 0.35,
+    sightDist: 12.0,
+    hearingMult: 0.85,
+    searchDuration: 3.4,
+    pauseBonus: 0.65,
+    staminaDrain: 0.2,
+    staminaRegenMove: 0.19,
+    staminaRegenIdle: 0.3,
+  },
+  hard: {
+    label: 'Hard',
+    tagline: 'Relentless · 2 chances',
+    maxCaptures: 2,
+    patrolSpeed: 2.9,
+    chaseSpeed: 4.9,
+    speedPerCapture: 0.55,
+    sightDist: 15.8,
+    hearingMult: 1.25,
+    searchDuration: 4.8,
+    pauseBonus: -0.4,
+    staminaDrain: 0.27,
+    staminaRegenMove: 0.14,
+    staminaRegenIdle: 0.22,
+  },
+};
 
 export interface GameSettings {
   masterVolume: number;
@@ -153,6 +218,7 @@ export interface GameSettings {
   graphicsQuality: GraphicsQuality;
   brightness: number;
   touchControls: TouchControlsMode;
+  difficulty: Difficulty;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -164,6 +230,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   graphicsQuality: 'medium',
   brightness: 1.05,
   touchControls: 'auto',
+  difficulty: 'normal',
 };
 
 export interface ProgressSnapshot {
@@ -190,10 +257,13 @@ export interface HudSnapshot {
   hiding: boolean;
   hidingSpotLabel: string | null;
   interactPrompt: string | null;
-  interactKind: 'pickup' | 'door' | 'hide' | 'puzzle' | 'submit' | 'note' | 'gate' | null;
+  interactKind: 'pickup' | 'door' | 'hide' | 'puzzle' | 'submit' | 'note' | 'gate' | 'talk' | null;
   inventory: ItemId[];
   activeNote: NoteData | null;
   captureCount: number;
+  maxCaptures: number;
+  difficulty: Difficulty;
+  npcSpeech: { speaker: string; text: string } | null;
   teacherState: TeacherState;
   teacherDistance: number;
   chaseIntensity: number; // 0..1

@@ -1,6 +1,6 @@
 import React from 'react';
 import { X } from 'lucide-react';
-import { GameSettings, GraphicsQuality, TouchControlsMode } from '../game/types';
+import { Difficulty, DIFFICULTY_CONFIG, GameSettings, GraphicsQuality, TouchControlsMode } from '../game/types';
 
 interface SettingsModalProps {
   settings: GameSettings;
@@ -84,6 +84,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onChange
           />
 
           <div className="pt-2">
+            <label className="block text-xs text-[#a8a090] mb-2">Difficulty</label>
+            <div className="grid grid-cols-3 gap-1.5 bg-[#090b0c] p-1 border border-white/10">
+              {(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => (
+                <button
+                  key={d}
+                  onClick={() => update('difficulty', d)}
+                  className={`py-1.5 text-xs font-medium capitalize transition-colors cursor-pointer ${
+                    settings.difficulty === d
+                      ? 'bg-[#8c1d18] text-[#ebe5d7]'
+                      : 'text-[#8f897d] hover:text-[#dcd5c5]'
+                  }`}
+                >
+                  {DIFFICULTY_CONFIG[d].label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[11px] text-[#7a7468]">
+              {DIFFICULTY_CONFIG[settings.difficulty].tagline}
+            </p>
+          </div>
+
+          <div className="pt-1">
             <label className="block text-xs text-[#a8a090] mb-2">Graphics Quality</label>
             <div className="grid grid-cols-3 gap-1.5 bg-[#090b0c] p-1 border border-white/10">
               {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (

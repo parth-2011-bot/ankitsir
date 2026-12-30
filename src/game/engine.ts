@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SchoolAudioEngine } from './audio';
+import { PlayerInputController } from './controls';
 import {
   buildStructuralWalls,
   buildWaypoints,
@@ -26,6 +27,7 @@ import {
 import { createSchoolTextures, SchoolTextureLibrary } from './textures';
 import {
   DEFAULT_SETTINGS,
+  DIFFICULTY_CONFIG,
   FailureEndingId,
   GamePhase,
   GameSettings,
@@ -116,6 +118,7 @@ interface ColliderBox {
   maxY: number;
   isWall?: boolean;
   doorId?: string;
+  hidingSpotId?: string;
 }
 
 interface ActiveNoise {
@@ -185,16 +188,11 @@ export class MissingLabManualEngine {
   private headBobPhase = 0;
   private stepAccum = 0;
   private pointerLocked = false;
-  private dragLooking = false;
-  private lastPointerX = 0;
-  private lastPointerY = 0;
   private externalPause = false;
-
-  // Input
-  private keys = new Set<string>();
-  private touchMoveX = 0;
-  private touchMoveY = 0;
-  private touchSprinting = false;
+  private controls!: PlayerInputController;
+  private lastHudKey = '';
+  private lastHudStamina = -1;
+  private lastHudPhase: GamePhase | null = null;
 
   // Well-lit school with flickering overhead fluorescent lights (NO SpotLight for maximum FPS!)
   private ambientHemi!: THREE.HemisphereLight;
@@ -255,6 +253,14 @@ export class MissingLabManualEngine {
   private teacherExamStage = new THREE.Group();
   private teacherMenuPhase = 0;
 
+  // Class 10-A Student NPC
+  private npcGroup: THREE.Group | null = null;
+  private npcHead: THREE.Group | null = null;
+  private npcPos = new THREE.Vector3(-7.6, 0, 9.8);
+  private npcSpeech: { speaker: string; text: string } | null = null;
+  private npcSpeechTimer = 0;
+  private lastNpcLineIdx = -1;
+
   // Ambient sound timers
   private ambientStingTimer = 12;
   private subtitleText: string | null = null;
@@ -269,14 +275,6 @@ export class MissingLabManualEngine {
 
   // Bound event listeners
   private onResizeBound = () => this.handleResize();
-  private onKeyDownBound = (e: KeyboardEvent) => this.handleKeyDown(e);
-  private onKeyUpBound = (e: KeyboardEvent) => this.handleKeyUp(e);
-  private onMouseMoveBound = (e: MouseEvent) => this.handleMouseMove(e);
-  private onPointerLockChangeBound = () => this.handlePointerLockChange();
-  private onCanvasMouseDownBound = (e: MouseEvent) => this.handleCanvasMouseDown(e);
-  private onWindowMouseUpBound = () => {
-    this.dragLooking = false;
-  };
   private onContextLostBound = (e: Event) => {
     e.preventDefault();
   };
@@ -374,12 +372,12 @@ export class MissingLabManualEngine {
     this.audio.applySettings(s);
     if (this.renderer) {
       const cap = this.isSoftwareGl
-        ? 0.7
+        ? 0.72
         : s.graphicsQuality === 'low'
-        ? 0.68
+        ? 0.72
         : s.graphicsQuality === 'medium'
-        ? 0.9
-        : Math.min(window.devicePixelRatio || 1, 1.2);
+        ? Math.min(window.devicePixelRatio || 1, 1.0)
+        : Math.min(window.devicePixelRatio || 1, 1.5);
       this.renderer.setPixelRatio(cap);
       this.renderer.toneMappingExposure = 0.85 + 0.32 * s.brightness;
       this.renderer.shadowMap.enabled = false;
@@ -408,6 +406,7 @@ export class MissingLabManualEngine {
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.touchAction = 'none';
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -443,7 +442,8 @@ export class MissingLabManualEngine {
     height = WALL_H,
     yOffset = 0,
     isWall = true,
-    doorId?: string
+    doorId?: string,
+    hidingSpotId?: string
   ): void {
     const baseY = floor < 0 ? 0 : floor * FLOOR_H;
     const box: ColliderBox = {
@@ -456,6 +456,7 @@ export class MissingLabManualEngine {
       maxY: floor < 0 ? FLOOR_H * 3 : baseY + yOffset + height,
       isWall,
       doorId,
+      hidingSpotId,
     };
     this.colliders.push(box);
     if (floor >= 0 && floor < 3) {
@@ -488,9 +489,16 @@ export class MissingLabManualEngine {
       posterTrig: new THREE.MeshLambertMaterial({ map: this.textures.posterTrig }),
       posterDiscipline: new THREE.MeshLambertMaterial({ map: this.textures.posterDiscipline }),
       posterTimetable: new THREE.MeshLambertMaterial({ map: this.textures.posterTimetable }),
+      bookshelf: new THREE.MeshLambertMaterial({ map: this.textures.bookshelf }),
+      windowNight: new THREE.MeshBasicMaterial({ map: this.textures.windowNight }),
+      wallClock: new THREE.MeshLambertMaterial({ map: this.textures.wallClock, transparent: true, alphaTest: 0.2 }),
+      trophyCase: new THREE.MeshLambertMaterial({ map: this.textures.trophyCase }),
       brass: new THREE.MeshLambertMaterial({ color: 0xb89648, emissive: 0x1c1404 }),
       iron: new THREE.MeshLambertMaterial({ color: 0x2b3034 }),
       concrete: new THREE.MeshLambertMaterial({ color: 0x454742 }),
+      trimDark: new THREE.MeshLambertMaterial({ color: 0x1b211f }),
+      steel: new THREE.MeshLambertMaterial({ color: 0x9aa4ab }),
+      fireRed: new THREE.MeshLambertMaterial({ color: 0x7e1e1a }),
     };
 
     // ---- 1. Structural Floors & Ceilings ----
@@ -765,6 +773,180 @@ export class MissingLabManualEngine {
 
     // ---- 11. Granny-style Corridor Noise Traps (Steel Buckets & Loose Boards) ----
     this.buildNoiseTraps();
+
+    // ---- 12. Merged Architectural School Details (Beams, Pilasters, Windows, Clocks, Fire Boxes, Water Cooler) ----
+    this.buildSchoolDetails(mats);
+
+    // ---- 13. Class 10-A Student NPC ----
+    this.buildClass10ANpc();
+  }
+
+  private buildSchoolDetails(mats: Record<string, THREE.Material>): void {
+    const pipeGeos: THREE.BufferGeometry[] = [];
+    const addPipe = (x: number, y: number, z: number, w: number, h: number, d: number) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.translate(x, y, z);
+      pipeGeos.push(g);
+    };
+
+    for (let f = 0; f < 3; f++) {
+      const y = f * FLOOR_H;
+
+      // Subtle electrical conduit pipe along corridor ceiling edges (zero doorway overlap!)
+      addPipe(0, y + WALL_H - 0.14, -1.98, 29.8, 0.04, 0.04);
+      addPipe(0, y + WALL_H - 0.14, 1.98, 29.8, 0.04, 0.04);
+
+      // Outer corridor/stairwell moonlight windows with iron security grilles
+      for (const wx of [-12.5, -7.5, 7.5, 12.5]) {
+        const winN = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.55), mats.windowNight);
+        winN.position.set(wx, y + 2.05, -OUTER_Z + 0.16);
+        this.scene.add(winN);
+        if (f > 0) {
+          const winS = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.55), mats.windowNight);
+          winS.position.set(wx, y + 2.05, OUTER_Z - 0.16);
+          winS.rotation.y = Math.PI;
+          this.scene.add(winS);
+        }
+      }
+      // Stairwell tall window silhouettes
+      for (const sx of [-20.84, 20.84]) {
+        const stWin = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.1), mats.windowNight);
+        stWin.position.set(sx, y + 2.15, f === 0 ? -10.6 : 10.6);
+        stWin.rotation.y = sx < 0 ? Math.PI / 2 : -Math.PI / 2;
+        this.scene.add(stWin);
+      }
+
+      // Classic frozen school wall clock (11:47 PM) centered in corridor
+      const clock = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.56), mats.wallClock);
+      clock.position.set(0, y + 2.86, -2.02);
+      this.scene.add(clock);
+
+      // Crimson Fire Extinguisher Box on corridor wall
+      const fx = f % 2 === 0 ? -13.2 : 13.2;
+      const fz = f % 2 === 0 ? -1.96 : 1.96;
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.68, 0.22), mats.fireRed);
+      box.position.set(fx, y + 1.15, fz);
+      this.scene.add(box);
+      const glassStrip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.03), mats.windowNight);
+      glassStrip.position.set(fx, y + 1.18, fz + (fz < 0 ? 0.11 : -0.11));
+      this.scene.add(glassStrip);
+    }
+
+    // Ground floor Indian school stainless-steel Water Cooler near east washroom corridor
+    const wcX = 13.4;
+    const wcZ = -1.65;
+    const wcBody = new THREE.Mesh(new THREE.BoxGeometry(0.86, 1.38, 0.58), mats.steel);
+    wcBody.position.set(wcX, 0.69, wcZ);
+    this.scene.add(wcBody);
+    const wcTop = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 0.62), mats.iron);
+    wcTop.position.set(wcX, 1.42, wcZ);
+    this.scene.add(wcTop);
+    const wcBasin = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.16, 0.28), mats.iron);
+    wcBasin.position.set(wcX, 0.94, wcZ + 0.26);
+    this.scene.add(wcBasin);
+    this.addBoxCollider(0, wcX, wcZ, 0.92, 0.66, 1.46, 0, false);
+
+    // 1st Floor Trophy Gallery Cabinet (iconic DPS corridor feature!)
+    const tc1 = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.35, 0.55), mats.woodDesk);
+    tc1.position.set(-4.35, FLOOR_H + 1.175, 7.6);
+    this.scene.add(tc1);
+    const tcFace = new THREE.Mesh(new THREE.PlaneGeometry(1.64, 2.18), mats.trophyCase);
+    tcFace.position.set(-4.35, FLOOR_H + 1.2, 7.89);
+    this.scene.add(tcFace);
+    this.addBoxCollider(1, -4.35, 7.6, 1.85, 0.62, 2.35, 0, true);
+
+    const mergedPipes = mergeGeometries(pipeGeos, false);
+    if (mergedPipes) {
+      this.scene.add(new THREE.Mesh(mergedPipes, mats.trimDark));
+      pipeGeos.forEach((g) => g.dispose());
+    }
+  }
+
+  private buildClass10ANpc(): void {
+    const g = new THREE.Group();
+    g.position.copy(this.npcPos);
+    // Face toward room center / doorway so player instantly notices him upon entering 10-A
+    g.rotation.y = Math.PI + 0.52;
+
+    const trouserMat = new THREE.MeshLambertMaterial({ color: 0x262b33 });
+    const shirtMat = new THREE.MeshLambertMaterial({ color: 0xc2c8cc });
+    const tieMat = new THREE.MeshLambertMaterial({ color: 0x6e1f1c });
+    const skinMat = new THREE.MeshLambertMaterial({ color: 0xa67c5c });
+    const hairMat = new THREE.MeshLambertMaterial({ color: 0x161412 });
+    const shoeMat = new THREE.MeshLambertMaterial({ color: 0x151515 });
+    const bagMat = new THREE.MeshLambertMaterial({ color: 0x293b32 });
+
+    // Legs & shoes
+    for (const lx of [-0.12, 0.12]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.78, 0.17), trouserMat);
+      leg.position.set(lx, 0.42, 0);
+      g.add(leg);
+      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.08, 0.27), shoeMat);
+      shoe.position.set(lx, 0.04, 0.05);
+      g.add(shoe);
+    }
+
+    // Torso (DPS white uniform shirt + maroon tie + blazer vest tint)
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.24), shirtMat);
+    torso.position.set(0, 1.12, 0);
+    g.add(torso);
+    const tie = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.36, 0.04), tieMat);
+    tie.position.set(0, 1.16, 0.13);
+    g.add(tie);
+
+    // Arms hanging tiredly at sides
+    for (const ax of [-0.29, 0.29]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.56, 0.14), shirtMat);
+      arm.position.set(ax, 1.08, 0);
+      arm.rotation.z = ax < 0 ? 0.08 : -0.08;
+      g.add(arm);
+      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.1, 0.1), skinMat);
+      hand.position.set(ax * 1.08, 0.77, 0.01);
+      g.add(hand);
+    }
+
+    // Head group (animated subtle sway!)
+    const headGrp = new THREE.Group();
+    headGrp.position.set(0, 1.48, 0);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.1, 6), skinMat);
+    neck.position.y = 0.03;
+    headGrp.add(neck);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.32, 0.28), skinMat);
+    head.position.y = 0.2;
+    headGrp.add(head);
+    const hair = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.3), hairMat);
+    hair.position.set(0, 0.34, -0.01);
+    headGrp.add(hair);
+    // Subtle dark sleepy eyes
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0e0e0e });
+    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.02), eyeMat);
+    eyeL.position.set(-0.06, 0.21, 0.145);
+    const eyeR = eyeL.clone();
+    eyeR.position.x = 0.06;
+    headGrp.add(eyeL, eyeR);
+    g.add(headGrp);
+
+    // School bag slumped at his feet
+    const bag = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.42, 0.18), bagMat);
+    bag.position.set(0.34, 0.21, -0.05);
+    bag.rotation.z = -0.14;
+    g.add(bag);
+
+    // Soft contact shadow disc
+    const sh = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.0, 1.0),
+      new THREE.MeshBasicMaterial({ map: this.textures.shadowDisc, transparent: true, depthWrite: false, opacity: 0.68 })
+    );
+    sh.rotation.x = -Math.PI / 2;
+    sh.position.y = 0.02;
+    g.add(sh);
+
+    this.scene.add(g);
+    this.npcGroup = g;
+    this.npcHead = headGrp;
+
+    // Solid collider so player never clips inside him
+    this.addBoxCollider(0, this.npcPos.x, this.npcPos.z, 0.68, 0.64, 1.9, 0, false);
   }
 
   private buildNoiseTraps(): void {
@@ -974,10 +1156,24 @@ export class MissingLabManualEngine {
         board.rotation.y = frontRot;
         this.scene.add(board);
 
+        // Wooden chalk ledge + duster + tiny chalk stubs
+        const tray = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.08, 0.16), mats.woodDesk);
+        tray.position.set(cx, y + 0.94, backZ + (r.facing === 'north' ? 0.08 : -0.08));
+        this.scene.add(tray);
+        const duster = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.07, 0.08), mats.iron);
+        duster.position.set(cx + 0.8, y + 1.01, backZ + (r.facing === 'north' ? 0.08 : -0.08));
+        this.scene.add(duster);
+
+        // Wall clock inside classroom
+        const rClock = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46), mats.wallClock);
+        rClock.position.set(r.x2 - 0.18, y + 2.55, cz);
+        rClock.rotation.y = -Math.PI / 2;
+        this.scene.add(rClock);
+
         const tDesk = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.8, 0.9), mats.woodDesk);
         tDesk.position.set(cx, y + 0.4, r.facing === 'north' ? -9.8 : 9.8);
         this.scene.add(tDesk);
-        this.addBoxCollider(r.floor, cx, r.facing === 'north' ? -9.8 : 9.8, 2.0, 0.9, 0.8, 0, false);
+        this.addBoxCollider(r.floor, cx, r.facing === 'north' ? -9.8 : 9.8, 2.04, 0.96, 0.85, 0, false);
 
         for (let row = 0; row < 2; row++) {
           for (const ox of [-2.4, 2.4]) {
@@ -986,7 +1182,9 @@ export class MissingLabManualEngine {
             desk.position.set(cx + ox, y, dz);
             if (r.facing === 'south') desk.rotation.y = Math.PI;
             this.scene.add(desk);
-            this.addBoxCollider(r.floor, cx + ox, dz, 1.35, 0.72, 0.78, 0, false);
+            // Full footprint including bench seat!
+            const benchOff = r.facing === 'south' ? -0.18 : 0.18;
+            this.addBoxCollider(r.floor, cx + ox, dz + benchOff, 1.44, 1.04, 0.8, 0, false);
           }
         }
 
@@ -1000,11 +1198,20 @@ export class MissingLabManualEngine {
         const counter = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.0, 0.9), mats.woodDesk);
         counter.position.set(2.2, y + 0.5, 8.6);
         this.scene.add(counter);
-        this.addBoxCollider(r.floor, 2.2, 8.6, 3.4, 0.9, 1.0, 0, false);
+        this.addBoxCollider(r.floor, 2.2, 8.6, 3.46, 0.96, 1.05, 0, false);
+
+        // Reception glass divider strip
+        const glassDiv = new THREE.Mesh(
+          new THREE.BoxGeometry(3.35, 0.45, 0.04),
+          new THREE.MeshBasicMaterial({ color: 0x628082, transparent: true, opacity: 0.24 })
+        );
+        glassDiv.position.set(2.2, y + 1.24, 8.22);
+        this.scene.add(glassDiv);
 
         const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.9, 2.6), mats.woodDesk);
         shelf.position.set(4.5, y + 0.95, 5.2);
         this.scene.add(shelf);
+        this.addBoxCollider(r.floor, 4.5, 5.2, 0.68, 2.66, 1.95, 0, true);
         for (let i = 0; i < 3; i++) {
           const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.05, 0.28, 7), mats.brass);
           cup.position.set(4.28, y + 1.2 + (i % 2) * 0.45, 4.5 + i * 0.65);
@@ -1016,15 +1223,28 @@ export class MissingLabManualEngine {
         const desk = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.84, 1.15), mats.woodDesk);
         desk.position.set(cx, y + 0.42, -9.8);
         this.scene.add(desk);
-        this.addBoxCollider(r.floor, cx, -9.8, 2.6, 1.15, 0.84, 0, false);
+        this.addBoxCollider(r.floor, cx, -9.8, 2.66, 1.22, 0.86, 0, false);
+
+        // Nameplate on Principal desk
+        const plateTex = this.textures.makeSignTexture('PRINCIPAL', 'DPS');
+        const np = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.16, 0.08), new THREE.MeshLambertMaterial({ map: plateTex }));
+        np.position.set(cx - 0.55, y + 0.92, -9.35);
+        this.scene.add(np);
 
         const chair = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.2, 0.6), new THREE.MeshLambertMaterial({ color: 0x261412 }));
         chair.position.set(cx, y + 0.6, -10.9);
         this.scene.add(chair);
+        this.addBoxCollider(r.floor, cx, -10.9, 0.76, 0.66, 1.22, 0, false);
 
         const phone = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.22), new THREE.MeshLambertMaterial({ color: 0x181a1c }));
         phone.position.set(cx + 0.75, y + 0.91, -9.7);
         this.scene.add(phone);
+
+        // Trophy cabinet in Principal office
+        const pCase = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.0), mats.trophyCase);
+        pCase.position.set(r.x2 - 0.18, y + 1.5, -7.8);
+        pCase.rotation.y = -Math.PI / 2;
+        this.scene.add(pCase);
 
         const crest = new THREE.Mesh(
           new THREE.PlaneGeometry(2.4, 0.7),
@@ -1036,18 +1256,26 @@ export class MissingLabManualEngine {
 
       if (r.kind === 'science_lab') {
         const tableMat = new THREE.MeshLambertMaterial({ color: 0x1e2629 });
-        const flaskMat = new THREE.MeshBasicMaterial({ color: 0x456e69, transparent: true, opacity: 0.7 });
+        const flaskMat = new THREE.MeshBasicMaterial({ color: 0x456e69, transparent: true, opacity: 0.75 });
+        const amberMat = new THREE.MeshBasicMaterial({ color: 0x7a5424, transparent: true, opacity: 0.78 });
         for (const ox of [-1.8, 1.8]) {
           const table = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.92, 5.2), tableMat);
           table.position.set(cx + ox, y + 0.46, -8.2);
           this.scene.add(table);
-          this.addBoxCollider(r.floor, cx + ox, -8.2, 1.1, 5.2, 0.92, 0, false);
+          this.addBoxCollider(r.floor, cx + ox, -8.2, 1.18, 5.26, 0.95, 0, false);
 
-          for (let b = 0; b < 3; b++) {
-            const flask = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.28, 7), flaskMat);
-            flask.position.set(cx + ox + (b % 2 === 0 ? -0.2 : 0.2), y + 1.06, -6.5 - b * 1.4);
+          for (let b = 0; b < 4; b++) {
+            const flask = new THREE.Mesh(
+              b % 2 === 0 ? new THREE.ConeGeometry(0.11, 0.28, 7) : new THREE.CylinderGeometry(0.06, 0.06, 0.26, 7),
+              b % 2 === 0 ? flaskMat : amberMat
+            );
+            flask.position.set(cx + ox + (b % 2 === 0 ? -0.22 : 0.22), y + 1.06, -6.2 - b * 1.15);
             this.scene.add(flask);
           }
+          // Sink faucet stem at north end of bench
+          const tap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.14), mats.steel);
+          tap.position.set(cx + ox, y + 1.04, -10.55);
+          this.scene.add(tap);
         }
         const pt = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 3.0), mats.posterPeriodic);
         pt.position.set(cx, y + 1.9, backZ);
@@ -1058,33 +1286,45 @@ export class MissingLabManualEngine {
         const bigTable = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.82, 2.2), mats.woodDesk);
         bigTable.position.set(cx, y + 0.41, -9.2);
         this.scene.add(bigTable);
-        this.addBoxCollider(r.floor, cx, -9.2, 4.2, 2.2, 0.82, 0, false);
+        this.addBoxCollider(r.floor, cx, -9.2, 4.28, 2.28, 0.85, 0, false);
+
+        // Staff register books & notice wall poster
+        const reg = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.07, 0.34), mats.fireRed);
+        reg.position.set(cx - 1.1, y + 0.85, -8.8);
+        this.scene.add(reg);
+        const sNotice = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.1), mats.noticeBoard);
+        sNotice.position.set(cx, y + 1.85, backZ);
+        this.scene.add(sNotice);
       }
 
       if (r.kind === 'library') {
         for (let row = 0; row < 2; row++) {
           const sx = cx + (row === 0 ? -2.2 : 2.2);
-          const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.4, 4.4), mats.woodDesk);
+          const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.4, 4.4), mats.bookshelf);
           shelf.position.set(sx, y + 1.2, 6.8);
           this.scene.add(shelf);
-          this.addBoxCollider(r.floor, sx, 6.8, 0.75, 4.4, 2.4, 0, true);
+          this.addBoxCollider(r.floor, sx, 6.8, 0.82, 4.48, 2.42, 0, true);
         }
         const desk = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.82, 1.1), mats.woodDesk);
         desk.position.set(cx - 2.0, y + 0.41, 10.8);
         this.scene.add(desk);
-        this.addBoxCollider(r.floor, cx - 2.0, 10.8, 2.6, 1.1, 0.82, 0, false);
+        this.addBoxCollider(r.floor, cx - 2.0, 10.8, 2.66, 1.18, 0.85, 0, false);
+        const libBanner = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.2), mats.posterDiscipline);
+        libBanner.position.set(r.x1 + 0.18, y + 1.85, 6.8);
+        libBanner.rotation.y = Math.PI / 2;
+        this.scene.add(libBanner);
       }
 
       if (r.kind === 'computer_lab') {
         const monMat = new THREE.MeshLambertMaterial({ color: 0x1b1e20 });
-        const screenMat = new THREE.MeshBasicMaterial({ color: 0x1b4d2e });
+        const screenMat = new THREE.MeshBasicMaterial({ color: 0x1f5c35 });
         for (let row = 0; row < 2; row++) {
           for (const ox of [-2.0, 2.0]) {
             const dz = -5.6 - row * 2.8;
             const table = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.78, 0.85), mats.woodDesk);
             table.position.set(cx + ox, y + 0.39, dz);
             this.scene.add(table);
-            this.addBoxCollider(r.floor, cx + ox, dz, 2.2, 0.85, 0.78, 0, false);
+            this.addBoxCollider(r.floor, cx + ox, dz, 2.26, 0.92, 0.82, 0, false);
 
             for (const mx of [-0.55, 0.55]) {
               const mon = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.36), monMat);
@@ -1093,19 +1333,23 @@ export class MissingLabManualEngine {
               const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.28), screenMat);
               screen.position.set(cx + ox + mx, y + 0.96, dz + 0.185);
               this.scene.add(screen);
+              const kb = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.025, 0.15), monMat);
+              kb.position.set(cx + ox + mx, y + 0.79, dz + 0.29);
+              this.scene.add(kb);
             }
           }
         }
         const inst = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.82, 1.0), mats.woodDesk);
         inst.position.set(cx + 1.4, y + 0.41, -10.8);
         this.scene.add(inst);
-        this.addBoxCollider(r.floor, cx + 1.4, -10.8, 2.2, 1.0, 0.82, 0, false);
+        this.addBoxCollider(r.floor, cx + 1.4, -10.8, 2.26, 1.08, 0.85, 0, false);
       }
 
       if (r.kind === 'washroom') {
         const basin = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.85, 0.7), new THREE.MeshLambertMaterial({ color: 0x8e9695 }));
         basin.position.set(cx - 2.0, y + 0.42, 11.8);
         this.scene.add(basin);
+        this.addBoxCollider(r.floor, cx - 2.0, 11.8, 3.46, 0.76, 0.88, 0, false);
         const mirror = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 1.1), new THREE.MeshLambertMaterial({ color: 0x4b585c }));
         mirror.position.set(cx - 2.0, y + 1.55, 12.78);
         mirror.rotation.y = Math.PI;
@@ -1115,31 +1359,39 @@ export class MissingLabManualEngine {
           const part = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.1, 0.14), mats.washroomWall);
           part.position.set(r.x2 - 1.3, y + 1.05, 6.2 + s * 2.8);
           this.scene.add(part);
+          this.addBoxCollider(r.floor, r.x2 - 1.3, 6.2 + s * 2.8, 2.46, 0.22, 2.12, 0, true);
         }
       }
 
       if (r.kind === 'storage' || r.kind === 'archive') {
+        const rackZ = r.facing === 'north' ? -11.4 : 11.4;
         const rack = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 0.85), mats.metalLeg);
-        rack.position.set(cx - 1.8, y + 1.1, r.facing === 'north' ? -11.4 : 11.4);
+        rack.position.set(cx - 1.8, y + 1.1, rackZ);
         this.scene.add(rack);
+        this.addBoxCollider(r.floor, cx - 1.8, rackZ, 3.26, 0.92, 2.22, 0, true);
 
         const table = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.86, 1.1), mats.woodDesk);
-        table.position.set(cx + (r.kind === 'archive' ? -0.6 : -2.2), y + 0.43, r.facing === 'north' ? -10.8 : 9.8);
+        table.position.set(cx + (r.kind === 'archive' ? -0.6 : -2.2), y + 0.43, r.facing === 'north' ? -10.2 : 9.8);
         this.scene.add(table);
-        this.addBoxCollider(r.floor, table.position.x, table.position.z, 2.2, 1.1, 0.86, 0, false);
+        this.addBoxCollider(r.floor, table.position.x, table.position.z, 2.26, 1.16, 0.88, 0, false);
 
         const crateMat = new THREE.MeshLambertMaterial({ color: 0x4a3a26 });
         for (let b = 0; b < 4; b++) {
+          const crateX = cx + (b % 2) * 0.85 - 0.6;
+          const crateZ = r.facing === 'north' ? -8.4 : 7.6;
           const crate = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.55, 0.65), crateMat);
-          crate.position.set(cx + (b % 2) * 0.85 - 0.6, y + 0.275 + (b >= 2 ? 0.55 : 0), r.facing === 'north' ? -8.4 : 7.6);
+          crate.position.set(crateX, y + 0.275 + (b >= 2 ? 0.55 : 0), crateZ);
           this.scene.add(crate);
+          if (b < 2) {
+            this.addBoxCollider(r.floor, crateX, crateZ, 0.72, 0.72, 1.15, 0, false);
+          }
         }
       }
 
       if (r.kind === 'overlook') {
         const winFrame = new THREE.Mesh(
           new THREE.PlaneGeometry(3.4, 2.2),
-          new THREE.MeshBasicMaterial({ color: 0x203247 })
+          mats.windowNight
         );
         winFrame.position.set(cx, y + 1.9, backZ);
         winFrame.rotation.y = frontRot;
@@ -1149,6 +1401,7 @@ export class MissingLabManualEngine {
           const desk = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.84, 0.9), mats.woodDesk);
           desk.position.set(cx, y + 0.42, -9.8);
           this.scene.add(desk);
+          this.addBoxCollider(r.floor, cx, -9.8, 2.08, 0.98, 0.86, 0, false);
         }
       }
     }
@@ -1164,10 +1417,18 @@ export class MissingLabManualEngine {
         mesh.position.set(h.x, y + 1.075, h.z);
         mesh.rotation.y = h.lookYaw;
         this.scene.add(mesh);
+        // Solid footprint rotated to match mesh orientation so player never clips inside almirahs/lockers!
+        const cos = Math.abs(Math.cos(h.lookYaw));
+        const sin = Math.abs(Math.sin(h.lookYaw));
+        const cw = w * cos + d * sin;
+        const cd = w * sin + d * cos;
+        this.addBoxCollider(h.floor, h.x, h.z, cw + 0.04, cd + 0.04, 2.18, 0, true, undefined, h.id);
       } else {
         const rugDesk = this.createSchoolDesk(mats);
         rugDesk.position.set(h.x, y, h.z);
         this.scene.add(rugDesk);
+        // Solid footprint so player never clips through hiding desks!
+        this.addBoxCollider(h.floor, h.x, h.z + 0.16, 1.44, 1.02, 0.82, 0, false, undefined, h.id);
       }
     }
   }
@@ -1470,6 +1731,8 @@ export class MissingLabManualEngine {
     this.activeNote = null;
     this.crouching = false;
     this.hidingSpot = null;
+    this.npcSpeech = null;
+    this.npcSpeechTimer = 0;
     this.stamina = 1;
     this.flashlightOn = true;
     this.subtitleText = null;
@@ -1507,6 +1770,7 @@ export class MissingLabManualEngine {
     this.playerVelZ = 0;
     this.currentEyeH = 1.62;
     this.externalPause = false;
+    this.controls?.clearKeysAndMotion();
     this.gateLeftPanel.rotation.y = 0;
     this.gateRightPanel.rotation.y = 0;
     this.gateLockMeshes.forEach((m) => (m.visible = true));
@@ -1603,19 +1867,19 @@ export class MissingLabManualEngine {
   public pauseGame(): void {
     if (this.phase === GamePhase.PLAYING) {
       this.phase = GamePhase.PAUSED;
-      this.keys.clear();
+      this.controls.clearKeysAndMotion();
       this.playerVelX = 0;
       this.playerVelZ = 0;
       this.releaseLock();
       this.audio.setChaseMode(false);
-      this.pushHud();
+      this.pushHud(true);
     }
   }
 
   public setExternalPause(paused: boolean): void {
     this.externalPause = paused;
     if (paused) {
-      this.keys.clear();
+      this.controls.clearKeysAndMotion();
       this.playerVelX = 0;
       this.playerVelZ = 0;
       this.releaseLock();
@@ -1626,13 +1890,14 @@ export class MissingLabManualEngine {
   }
 
   public returnToMenu(): void {
+    this.controls?.clearKeysAndMotion();
     this.releaseLock();
     this.audio.setChaseMode(false);
     this.externalPause = false;
     this.phase = GamePhase.MENU;
     this.hidingSpot = null;
     this.resetTeacherForMenu();
-    this.pushHud();
+    this.pushHud(true);
   }
 
   public completeElectricalPuzzle(): void {
@@ -1721,10 +1986,12 @@ export class MissingLabManualEngine {
       this.playerPitch = 0;
       this.stamina = 1;
       this.flashlightOn = true;
-      this.spawnTeacherAwayFromPlayer(this.captureCount === 1 ? 1 : 2);
+      const diff = DIFFICULTY_CONFIG[this.settings.difficulty];
+      const remaining = Math.max(0, diff.maxCaptures - this.captureCount);
+      this.spawnTeacherAwayFromPlayer(this.captureCount % 2 === 1 ? 1 : 2);
       this.phase = GamePhase.PLAYING;
       this.showSubtitle(
-        this.captureCount === 1 ? 'He is faster now.' : 'One more chance left.'
+        remaining <= 1 ? 'Last chance left.' : `${remaining} chances remaining.`
       );
       this.saveProgress();
       this.requestLock();
@@ -1761,25 +2028,27 @@ export class MissingLabManualEngine {
 
   // Mobile Control Hooks
   public setTouchMove(x: number, y: number): void {
-    this.touchMoveX = Math.max(-1, Math.min(1, x));
-    this.touchMoveY = Math.max(-1, Math.min(1, y));
+    this.controls.setTouchMove(x, y);
   }
 
   public addTouchLook(dx: number, dy: number): void {
-    if (this.phase !== GamePhase.PLAYING) return;
-    const sens = 0.0042 * this.settings.mobileSensitivity;
-    this.playerYaw -= dx * sens;
-    this.playerPitch = Math.max(-1.25, Math.min(1.25, this.playerPitch - dy * sens));
+    this.controls.addTouchLook(dx, dy);
+  }
+
+  public dismissNpcSpeech(): void {
+    this.npcSpeech = null;
+    this.npcSpeechTimer = 0;
+    this.pushHud(true);
   }
 
   public toggleCrouch(): void {
     if (this.hidingSpot) return;
     this.crouching = !this.crouching;
-    this.pushHud();
+    this.pushHud(true);
   }
 
   public setTouchSprint(active: boolean): void {
-    this.touchSprinting = active;
+    this.controls.setTouchSprint(active);
   }
 
   public toggleFlashlight(): void {
@@ -1804,10 +2073,36 @@ export class MissingLabManualEngine {
   private exitHiding(): void {
     if (!this.hidingSpot) return;
     this.audio.playLockerClank();
-    this.playerPos.set(this.hidingSpot.exitX, this.hidingSpot.floor * FLOOR_H, this.hidingSpot.exitZ);
+    const safe = this.findSafeExitPosition(
+      this.hidingSpot.exitX,
+      this.hidingSpot.floor * FLOOR_H,
+      this.hidingSpot.exitZ,
+      0.34
+    );
+    this.playerPos.set(safe.x, this.hidingSpot.floor * FLOOR_H, safe.z);
+    this.playerVelX = 0;
+    this.playerVelZ = 0;
     this.hidingSpot = null;
+    this.resolvePlayerCollisions(0.34);
     this.emitNoise(this.playerPos.x, this.playerPos.y, this.playerPos.z, 6);
     this.pushHud();
+  }
+
+  private findSafeExitPosition(tx: number, ty: number, tz: number, radius: number): { x: number; z: number } {
+    if (!this.isBlocked(tx, ty, tz, radius)) {
+      return { x: tx, z: tz };
+    }
+    for (let r = 0.25; r <= 1.8; r += 0.25) {
+      for (let a = 0; a < 12; a++) {
+        const ang = (a / 12) * Math.PI * 2;
+        const cx = tx + Math.cos(ang) * r;
+        const cz = tz + Math.sin(ang) * r;
+        if (!this.isBlocked(cx, ty, cz, radius)) {
+          return { x: cx, z: cz };
+        }
+      }
+    }
+    return { x: tx, z: tz };
   }
 
   private spawnTeacherAwayFromPlayer(preferredFloor: number): void {
@@ -1836,9 +2131,10 @@ export class MissingLabManualEngine {
   }
 
   private emitNoise(x: number, y: number, z: number, radius: number): void {
+    const diff = DIFFICULTY_CONFIG[this.settings.difficulty];
     const noise: ActiveNoise = { x, y, z, radius };
     const dist = this.teacherPos.distanceTo(_vecA.set(noise.x, noise.y, noise.z));
-    const hearingBoost = 1 + this.captureCount * 0.22;
+    const hearingBoost = diff.hearingMult * (1 + this.captureCount * 0.18);
     if (dist <= noise.radius * hearingBoost && this.teacherState !== TeacherState.CHASE && this.teacherState !== TeacherState.CAPTURE) {
       this.teacherState = TeacherState.INVESTIGATE;
       this.teacherLastSeenPlayer.set(x, y, z);
@@ -1853,99 +2149,50 @@ export class MissingLabManualEngine {
   }
 
   // ===========================================================
-  // INPUT & POINTER LOCK
+  // INPUT & POINTER LOCK (delegated to PlayerInputController)
   // ===========================================================
   private attachEvents(): void {
     window.addEventListener('resize', this.onResizeBound);
-    window.addEventListener('keydown', this.onKeyDownBound);
-    window.addEventListener('keyup', this.onKeyUpBound);
-    window.addEventListener('mousemove', this.onMouseMoveBound);
-    window.addEventListener('mouseup', this.onWindowMouseUpBound);
-    document.addEventListener('pointerlockchange', this.onPointerLockChangeBound);
-    this.renderer.domElement.addEventListener('mousedown', this.onCanvasMouseDownBound);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound);
+    this.controls = new PlayerInputController(this.renderer.domElement, {
+      onInteract: () => this.triggerInteract(),
+      onToggleCrouch: () => this.toggleCrouch(),
+      onDropTiffin: () => {
+        if (this.inventory.includes('steel_tiffin')) this.dropItem('steel_tiffin');
+      },
+      onOpenManual: () => {
+        if (this.inventory.includes('lab_manual_raw')) this.openManualPuzzle();
+      },
+      onEscape: () => {
+        if (this.phase === GamePhase.PLAYING) {
+          this.pauseGame();
+        } else if (this.phase === GamePhase.PAUSED) {
+          this.resumeGame();
+        } else if (
+          this.phase === GamePhase.PUZZLE_ELECTRICAL ||
+          this.phase === GamePhase.PUZZLE_MANUAL ||
+          this.phase === GamePhase.NOTE_READ
+        ) {
+          this.closeOverlay();
+        }
+      },
+      onUnlockAudio: () => this.audio.unlock(),
+      onPointerLockChange: (locked) => {
+        this.pointerLocked = locked;
+        this.pushHud(true);
+      },
+      canAcceptGameplayInput: () => this.phase === GamePhase.PLAYING && !this.externalPause,
+      isActiveLookAllowed: () => this.phase === GamePhase.PLAYING && !this.externalPause,
+      isPlaying: () => this.phase === GamePhase.PLAYING,
+    });
   }
 
   private requestLock(): void {
-    try {
-      const el = this.renderer.domElement;
-      if (el.requestPointerLock && document.pointerLockElement !== el) {
-        const res = el.requestPointerLock() as unknown as Promise<void> | undefined;
-        if (res && typeof res.catch === 'function') res.catch(() => {});
-      }
-    } catch {
-      // drag-look fallback works seamlessly if pointer lock is blocked
-    }
+    this.controls?.requestPointerLock();
   }
 
   private releaseLock(): void {
-    try {
-      if (document.pointerLockElement) document.exitPointerLock();
-    } catch {
-      // ignore
-    }
-  }
-
-  private handlePointerLockChange(): void {
-    this.pointerLocked = document.pointerLockElement === this.renderer.domElement;
-    this.pushHud();
-  }
-
-  private handleCanvasMouseDown(e: MouseEvent): void {
-    if (this.phase !== GamePhase.PLAYING) return;
-    this.audio.unlock();
-    if (!this.pointerLocked && e.button === 0) {
-      this.requestLock();
-      this.dragLooking = true;
-      this.lastPointerX = e.clientX;
-      this.lastPointerY = e.clientY;
-    }
-  }
-
-  private handleMouseMove(e: MouseEvent): void {
-    if (this.phase !== GamePhase.PLAYING) return;
-    const sens = 0.0022 * this.settings.mouseSensitivity;
-    if (this.pointerLocked) {
-      this.playerYaw -= e.movementX * sens;
-      this.playerPitch = Math.max(-1.25, Math.min(1.25, this.playerPitch - e.movementY * sens));
-    } else if (this.dragLooking) {
-      const dx = e.clientX - this.lastPointerX;
-      const dy = e.clientY - this.lastPointerY;
-      this.lastPointerX = e.clientX;
-      this.lastPointerY = e.clientY;
-      this.playerYaw -= dx * sens * 1.4;
-      this.playerPitch = Math.max(-1.25, Math.min(1.25, this.playerPitch - dy * sens * 1.4));
-    }
-  }
-
-  private handleKeyDown(e: KeyboardEvent): void {
-    const code = e.code;
-    this.keys.add(code);
-
-    if (code === 'Escape') {
-      if (this.phase === GamePhase.PLAYING) {
-        this.pauseGame();
-      } else if (this.phase === GamePhase.PAUSED) {
-        this.resumeGame();
-      } else if (
-        this.phase === GamePhase.PUZZLE_ELECTRICAL ||
-        this.phase === GamePhase.PUZZLE_MANUAL ||
-        this.phase === GamePhase.NOTE_READ
-      ) {
-        this.closeOverlay();
-      }
-      return;
-    }
-
-    if (this.phase !== GamePhase.PLAYING) return;
-    if (code === 'KeyE') this.triggerInteract();
-    if (code === 'KeyC') this.toggleCrouch();
-    if (code === 'KeyG' && this.inventory.includes('steel_tiffin')) this.dropItem('steel_tiffin');
-    if (code === 'KeyM' && this.inventory.includes('lab_manual_raw')) this.openManualPuzzle();
-  }
-
-  private handleKeyUp(e: KeyboardEvent): void {
-    this.keys.delete(e.code);
+    this.controls?.releasePointerLock();
   }
 
   private handleResize(): void {
@@ -1969,12 +2216,64 @@ export class MissingLabManualEngine {
         const door = this.doorMap.get(c.doorId);
         if (door && door.open) continue;
       }
+      if (c.hidingSpotId && this.hidingSpot && c.hidingSpotId === this.hidingSpot.id) continue;
       if (y + 1.55 < c.minY || y + 0.25 > c.maxY) continue;
-      if (x + radius > c.minX && x - radius < c.maxX && z + radius > c.minZ && z - radius < c.maxZ) {
+      const closestX = Math.max(c.minX, Math.min(x, c.maxX));
+      const closestZ = Math.max(c.minZ, Math.min(z, c.maxZ));
+      const dx = x - closestX;
+      const dz = z - closestZ;
+      if (dx * dx + dz * dz < radius * radius) {
         return true;
       }
     }
     return false;
+  }
+
+  private resolvePlayerCollisions(radius: number): void {
+    const fl = getFloorIndex(this.playerPos.y);
+    const list = this.collidersByFloor[fl];
+    const rSq = radius * radius;
+    for (let iter = 0; iter < 3; iter++) {
+      let pushed = false;
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (c.doorId === 'main_gate' && this.gateOpenAnim > 0.65) continue;
+        if (c.doorId && c.doorId !== 'main_gate') {
+          const door = this.doorMap.get(c.doorId);
+          if (door && door.open) continue;
+        }
+        if (c.hidingSpotId && this.hidingSpot && c.hidingSpotId === this.hidingSpot.id) continue;
+        if (this.playerPos.y + 1.55 < c.minY || this.playerPos.y + 0.25 > c.maxY) continue;
+
+        const closestX = Math.max(c.minX, Math.min(this.playerPos.x, c.maxX));
+        const closestZ = Math.max(c.minZ, Math.min(this.playerPos.z, c.maxZ));
+        const dx = this.playerPos.x - closestX;
+        const dz = this.playerPos.z - closestZ;
+        const dSq = dx * dx + dz * dz;
+
+        if (dSq < rSq) {
+          pushed = true;
+          if (dSq > 0.00001) {
+            const d = Math.sqrt(dSq);
+            const push = radius - d + 0.002;
+            this.playerPos.x += (dx / d) * push;
+            this.playerPos.z += (dz / d) * push;
+          } else {
+            // Center is directly inside box -> push out along nearest edge!
+            const dl = Math.abs(this.playerPos.x - c.minX);
+            const dr = Math.abs(c.maxX - this.playerPos.x);
+            const db = Math.abs(this.playerPos.z - c.minZ);
+            const df = Math.abs(c.maxZ - this.playerPos.z);
+            const m = Math.min(dl, dr, db, df);
+            if (m === dl) this.playerPos.x = c.minX - radius - 0.002;
+            else if (m === dr) this.playerPos.x = c.maxX + radius + 0.002;
+            else if (m === db) this.playerPos.z = c.minZ - radius - 0.002;
+            else this.playerPos.z = c.maxZ + radius + 0.002;
+          }
+        }
+      }
+      if (!pushed) break;
+    }
   }
 
   private hasLineOfSight(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
@@ -2115,10 +2414,24 @@ export class MissingLabManualEngine {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
 
-    this.updateFlickerLights(now * 0.001);
+    this.updateFlickerLights(now * 0.001, dt);
     this.updateDoors(dt);
     this.updateCeilingFans(dt);
     this.updateSubtitle(dt);
+
+    if (this.npcSpeechTimer > 0) {
+      this.npcSpeechTimer -= dt;
+      if (this.npcSpeechTimer <= 0) {
+        this.npcSpeech = null;
+        this.pushHud();
+      }
+    }
+    if (this.npcHead && this.npcGroup) {
+      const t = now * 0.001;
+      this.npcHead.rotation.y = Math.sin(t * 0.7) * 0.14;
+      this.npcHead.rotation.x = 0.08 + Math.sin(t * 1.15) * 0.04;
+      this.npcGroup.scale.y = 1 + Math.sin(t * 1.6) * 0.008;
+    }
 
     if (this.phase === GamePhase.MENU || this.phase === GamePhase.INTRO) {
       this.updateMenuCamera(dt);
@@ -2148,7 +2461,7 @@ export class MissingLabManualEngine {
       this.ambientHemi.intensity = this.baseHemiIntensity * strobe;
       this.ambientBase.intensity = this.baseAmbientIntensity * strobe;
       if (this.captureStingTimer <= 0) {
-        if (this.captureCount >= 3) {
+        if (this.captureCount >= DIFFICULTY_CONFIG[this.settings.difficulty].maxCaptures) {
           this.triggerRandomFailureEnding();
         } else {
           this.phase = GamePhase.EXAM;
@@ -2224,7 +2537,7 @@ export class MissingLabManualEngine {
     );
   }
 
-  private updateFlickerLights(t: number): void {
+  private updateFlickerLights(t: number, dt: number): void {
     const camPos = this.camera.position;
     let bestTube: FixtureRuntime | null = null;
     let bestTubeDist = Infinity;
@@ -2249,7 +2562,7 @@ export class MissingLabManualEngine {
         globalDip = 0.34 + (1 - nearFactor) * 0.3;
       }
     }
-    this.powerDipFactor = THREE.MathUtils.damp(this.powerDipFactor, globalDip, 24, 0.016);
+    this.powerDipFactor = THREE.MathUtils.damp(this.powerDipFactor, globalDip, 24, dt);
 
     if (this.phase !== GamePhase.CAPTURE_STING) {
       this.ambientHemi.intensity = this.baseHemiIntensity * this.powerDipFactor;
@@ -2388,6 +2701,15 @@ export class MissingLabManualEngine {
     this.trapCooldown = Math.max(0, this.trapCooldown - dt);
     this.screenShake = Math.max(0, this.screenShake - dt * 0.45);
 
+    // Frame-synced look update (zero-lag 1:1 mouse, micro-smoothed touch)
+    const lookDelta = this.controls.consumeLook(
+      dt,
+      this.settings.mouseSensitivity,
+      this.settings.mobileSensitivity
+    );
+    this.playerYaw += lookDelta.yaw;
+    this.playerPitch = this.controls.clampPitch(this.playerPitch + lookDelta.pitch);
+
     if (this.hidingSpot) {
       // Locked inside locker/cupboard/under desk — peeking out through narrow gap
       const hy = this.hidingSpot.floor * FLOOR_H + (this.hidingSpot.kind === 'desk' ? 0.56 : 1.48);
@@ -2403,69 +2725,77 @@ export class MissingLabManualEngine {
       return;
     }
 
-    // Read movement input (desktop + mobile virtual joystick)
-    let moveFwd = 0;
-    let moveRight = 0;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveFwd += 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveFwd -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveRight += 1;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveRight -= 1;
-
-    moveRight += this.touchMoveX;
-    moveFwd += -this.touchMoveY;
-
-    const moving = Math.hypot(moveFwd, moveRight) > 0.08;
-    const wantsSprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprinting;
+    // Read unified movement vector (WASD / Arrows + deadzoned joystick)
+    const axis = this.controls.getMoveAxis();
+    const moving = axis.magnitude > 0.04;
+    const wantsSprint = this.controls.isSprinting();
     const sprinting = moving && wantsSprint && !this.crouching && this.stamina > 0.05;
 
+    const diff = DIFFICULTY_CONFIG[this.settings.difficulty];
     if (sprinting) {
-      this.stamina = Math.max(0, this.stamina - dt * 0.25);
+      this.stamina = Math.max(0, this.stamina - dt * diff.staminaDrain);
     } else {
-      this.stamina = Math.min(1, this.stamina + dt * (moving ? 0.16 : 0.26));
+      this.stamina = Math.min(1, this.stamina + dt * (moving ? diff.staminaRegenMove : diff.staminaRegenIdle));
     }
 
-    const speed = sprinting ? 5.8 : this.crouching ? 2.0 : 3.7;
+    const speed = sprinting ? 5.8 : this.crouching ? 2.0 : 3.75;
 
     _forward.set(-Math.sin(this.playerYaw), 0, -Math.cos(this.playerYaw));
     _right.set(Math.cos(this.playerYaw), 0, -Math.sin(this.playerYaw));
 
-    _vecA.set(0, 0, 0).addScaledVector(_forward, moveFwd).addScaledVector(_right, moveRight);
+    _vecA.set(0, 0, 0).addScaledVector(_forward, axis.y).addScaledVector(_right, axis.x);
     if (_vecA.lengthSq() > 1) _vecA.normalize();
 
-    // Silky smooth velocity acceleration & deceleration
-    const accel = moving ? 16 : 14;
+    // Tight, responsive acceleration & stop (zero ice-skating, zero jitter)
+    const accel = moving ? 18 : 22;
     this.playerVelX = THREE.MathUtils.damp(this.playerVelX, _vecA.x * speed, accel, dt);
     this.playerVelZ = THREE.MathUtils.damp(this.playerVelZ, _vecA.z * speed, accel, dt);
+    if (!moving && Math.abs(this.playerVelX) < 0.02 && Math.abs(this.playerVelZ) < 0.02) {
+      this.playerVelX = 0;
+      this.playerVelZ = 0;
+    }
 
+    const prevX = this.playerPos.x;
+    const prevZ = this.playerPos.z;
     const dx = this.playerVelX * dt;
     const dz = this.playerVelZ * dt;
     const radius = 0.34;
 
-    // Axis-separated sliding collision
-    const nx = this.playerPos.x + dx;
-    if (!this.isBlocked(nx, this.playerPos.y, this.playerPos.z, radius)) {
-      this.playerPos.x = nx;
-    } else {
-      this.playerVelX = 0;
-    }
-    const nz = this.playerPos.z + dz;
-    if (!this.isBlocked(this.playerPos.x, this.playerPos.y, nz, radius)) {
-      this.playerPos.z = nz;
-    } else {
-      this.playerVelZ = 0;
+    // Sub-stepped sliding movement + circle-vs-AABB depenetration (zero clipping into almirahs/tables!)
+    const totalStep = Math.hypot(dx, dz);
+    const subSteps = Math.max(1, Math.min(4, Math.ceil(totalStep / 0.12)));
+    const sx = dx / subSteps;
+    const sz = dz / subSteps;
+    for (let s = 0; s < subSteps; s++) {
+      this.playerPos.x += sx;
+      this.playerPos.z += sz;
+      this.resolvePlayerCollisions(radius);
     }
 
-    // Smooth vertical stair height tracking
+    // Clamp velocity to actual displaced movement so pushing into walls never causes jitter
+    const actualSpeed = Math.hypot(this.playerPos.x - prevX, this.playerPos.z - prevZ) / dt;
+    if (totalStep > 0.0005 && actualSpeed < Math.hypot(this.playerVelX, this.playerVelZ) * 0.85) {
+      this.playerVelX = (this.playerPos.x - prevX) / dt;
+      this.playerVelZ = (this.playerPos.z - prevZ) / dt;
+    }
+
+    // Smooth vertical stair height tracking with crisp flat-floor snap
     const targetY = getFloorHeightAt(this.playerPos.x, this.playerPos.z, this.playerPos.y);
-    this.playerPos.y = THREE.MathUtils.damp(this.playerPos.y, targetY, 15, dt);
+    if (Math.abs(targetY - this.playerPos.y) < 0.004) {
+      this.playerPos.y = targetY;
+    } else {
+      this.playerPos.y = THREE.MathUtils.damp(this.playerPos.y, targetY, 18, dt);
+    }
 
     // Clamp to school outer boundary (except through open exit gate)
     this.playerPos.x = Math.max(-20.6, Math.min(20.6, this.playerPos.x));
     const maxZ = this.gateOpenAnim > 0.65 && Math.abs(this.playerPos.x) < 2.1 ? 16.0 : 12.6;
     this.playerPos.z = Math.max(-12.6, Math.min(maxZ, this.playerPos.z));
 
+    const actuallyMoving = actualSpeed > 0.25;
+
     // Granny-style noise traps (buckets & loose creaky boards)
-    if (moving && !this.crouching && this.trapCooldown <= 0) {
+    if (actuallyMoving && !this.crouching && this.trapCooldown <= 0) {
       const pFloor = getFloorIndex(this.playerPos.y);
       for (let i = 0; i < this.noiseTraps.length; i++) {
         const trap = this.noiseTraps[i];
@@ -2493,9 +2823,9 @@ export class MissingLabManualEngine {
       }
     }
 
-    // Footstep cadence & noise emission
-    if (moving) {
-      const rate = sprinting ? 13 : this.crouching ? 5.5 : 8.5;
+    // Footstep cadence & noise emission driven by actual displacement speed
+    if (actuallyMoving) {
+      const rate = sprinting ? 12.5 : this.crouching ? 5.5 : 8.5;
       this.headBobPhase += dt * rate;
       this.stepAccum += dt * (sprinting ? 2.85 : this.crouching ? 1.15 : 1.9);
       if (this.stepAccum >= 1) {
@@ -2506,22 +2836,31 @@ export class MissingLabManualEngine {
         else if (!this.crouching) this.emitNoise(this.playerPos.x, this.playerPos.y, this.playerPos.z, 8);
       }
     } else {
-      this.headBobPhase = THREE.MathUtils.damp(this.headBobPhase, 0, 6, dt);
+      this.headBobPhase = THREE.MathUtils.damp(this.headBobPhase, 0, 8, dt);
     }
 
-    // Smooth crouch eye height & subtle sprint FOV feel
+    // Smooth crouch eye height & subtle sprint FOV feel (with snap to stop pointless matrix rebuilds)
     const targetEyeH = this.crouching ? 1.02 : 1.62;
-    this.currentEyeH = THREE.MathUtils.damp(this.currentEyeH, targetEyeH, 12, dt);
+    if (Math.abs(targetEyeH - this.currentEyeH) < 0.004) {
+      this.currentEyeH = targetEyeH;
+    } else {
+      this.currentEyeH = THREE.MathUtils.damp(this.currentEyeH, targetEyeH, 14, dt);
+    }
 
-    const targetFov = sprinting ? 69 : this.crouching ? 62 : 64;
-    const nextFov = THREE.MathUtils.damp(this.currentFov, targetFov, 7, dt);
-    if (Math.abs(nextFov - this.currentFov) > 0.06) {
+    const targetFov = sprinting && actuallyMoving ? 69 : this.crouching ? 62 : 64;
+    const nextFov = THREE.MathUtils.damp(this.currentFov, targetFov, 8, dt);
+    if (Math.abs(nextFov - targetFov) < 0.12 && this.currentFov !== targetFov) {
+      this.currentFov = targetFov;
+      this.camera.fov = targetFov;
+      this.camera.updateProjectionMatrix();
+    } else if (Math.abs(nextFov - this.currentFov) > 0.14) {
       this.currentFov = nextFov;
       this.camera.fov = nextFov;
       this.camera.updateProjectionMatrix();
     }
 
-    const bobY = moving ? Math.sin(this.headBobPhase) * (sprinting ? 0.05 : 0.025) : 0;
+    const bobScale = Math.min(1, actualSpeed / 3.7);
+    const bobY = actuallyMoving ? Math.sin(this.headBobPhase) * (sprinting ? 0.042 : 0.02) * bobScale : 0;
     const shakeX = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
     const shakeY = this.screenShake > 0 ? (Math.random() - 0.5) * this.screenShake : 0;
     this.camera.position.set(
@@ -2746,7 +3085,33 @@ export class MissingLabManualEngine {
       });
     }
 
-    // 7. Hiding Spots
+    // 7. Class 10-A Student NPC
+    consider(
+      this.npcPos.x,
+      this.npcPos.y + 1.35,
+      this.npcPos.z,
+      3.1,
+      'E — Talk to Classmate',
+      'talk',
+      () => {
+        const lines = [
+          'laillaaaaa',
+          'tujhme mujhme meri sannso mei bss ek hi naam',
+          'bromineeeee',
+        ];
+        let idx = Math.floor(Math.random() * lines.length);
+        if (idx === this.lastNpcLineIdx) {
+          idx = (idx + 1) % lines.length;
+        }
+        this.lastNpcLineIdx = idx;
+        this.npcSpeech = { speaker: 'Class 10-A Guy', text: lines[idx] };
+        this.npcSpeechTimer = 4.6;
+        this.pushHud();
+      },
+      true
+    );
+
+    // 8. Hiding Spots
     for (const h of HIDING_SPOTS) {
       consider(h.x, h.floor * FLOOR_H + (h.kind === 'desk' ? 0.55 : 1.2), h.z, 2.6, `E — Hide (${h.label})`, 'hide', () => {
         this.audio.playLockerClank();
@@ -2767,10 +3132,11 @@ export class MissingLabManualEngine {
   // TEACHER 6-STATE AI MACHINE (WITH ESCALATION & ANTI-STUCK)
   // ===========================================================
   private updateTeacherAI(dt: number): void {
-    const aggr = this.captureCount; // 0, 1, or 2
-    const patrolSpeed = 2.65 + aggr * 0.45;
-    const chaseSpeed = 4.65 + aggr * 0.55;
-    const sightDist = 14.5 + aggr * 2.0;
+    const diff = DIFFICULTY_CONFIG[this.settings.difficulty];
+    const aggr = this.captureCount;
+    const patrolSpeed = diff.patrolSpeed + aggr * diff.speedPerCapture * 0.7;
+    const chaseSpeed = diff.chaseSpeed + aggr * diff.speedPerCapture;
+    const sightDist = diff.sightDist + aggr * 1.1;
 
     // Visual detection check
     const playerDist = this.teacherPos.distanceTo(this.playerPos);
@@ -2792,7 +3158,7 @@ export class MissingLabManualEngine {
         this.speakTeacherLine('manual', true);
       }
       this.teacherLastSeenPlayer.copy(this.playerPos);
-      this.teacherSearchTimer = 4.2 + aggr * 1.4;
+      this.teacherSearchTimer = diff.searchDuration + aggr * 0.9;
     }
 
     let moveSpeed = patrolSpeed;
@@ -2853,7 +3219,7 @@ export class MissingLabManualEngine {
         }
         moving = this.followTeacherPath(patrolSpeed, dt);
         if (!moving && this.teacherPath.length === 0) {
-          this.teacherPauseTimer = 1.6 + Math.random() * 2.2 - aggr * 0.35;
+          this.teacherPauseTimer = Math.max(0.7, 1.6 + diff.pauseBonus + Math.random() * 2.0 - aggr * 0.25);
         }
       }
     }
@@ -2969,24 +3335,42 @@ export class MissingLabManualEngine {
     this.teacherState = TeacherState.CAPTURE;
     this.captureCount++;
     this.hidingSpot = null;
+    this.playerVelX = 0;
+    this.playerVelZ = 0;
+    this.controls?.clearKeysAndMotion();
     this.screenShake = 0.34;
     this.releaseLock();
     this.audio.setChaseMode(false);
     this.audio.playCaptureSting();
     this.phase = GamePhase.CAPTURE_STING;
     this.captureStingTimer = 1.65;
-    this.pushHud();
+    this.pushHud(true);
   }
 
   private computeObjectiveHint(): string {
     return '';
   }
 
-  private pushHud(): void {
+  private pushHud(force = false): void {
     const loc = getRoomAt(this.playerPos.x, this.playerPos.y, this.playerPos.z);
     const dist = this.teacherPos.distanceTo(this.playerPos);
     const chaseIntensity =
       this.teacherState === TeacherState.CHASE ? 1 : Math.max(0, 1 - dist / 14) * 0.65;
+
+    // Dirty-check visible HUD fields so React never re-renders needlessly mid-frame
+    const stamBucket = Math.round(this.stamina * 50);
+    const hudKey = `${this.phase}|${loc.floorLabel}|${loc.roomLabel}|${this.crouching ? 1 : 0}|${this.hidingSpot ? this.hidingSpot.id : ''}|${this.currentInteractPrompt ?? ''}|${this.inventory.join(',')}|${this.activeNote?.id ?? ''}|${this.captureCount}|${this.settings.difficulty}|${this.npcSpeech?.text ?? ''}|${this.teacherState}|${this.subtitleText ?? ''}|${this.electricalOpened ? 1 : 0}|${this.electricalSolved ? 1 : 0}|${this.gateLocksOpened}|${this.pointerLocked ? 1 : 0}|${this.activeFailureEnding ?? ''}`;
+    if (
+      !force &&
+      hudKey === this.lastHudKey &&
+      stamBucket === this.lastHudStamina &&
+      this.phase === this.lastHudPhase
+    ) {
+      return;
+    }
+    this.lastHudKey = hudKey;
+    this.lastHudStamina = stamBucket;
+    this.lastHudPhase = this.phase;
 
     this.callbacks.onHudUpdate({
       phase: this.phase,
@@ -3002,6 +3386,9 @@ export class MissingLabManualEngine {
       inventory: [...this.inventory],
       activeNote: this.activeNote,
       captureCount: this.captureCount,
+      maxCaptures: DIFFICULTY_CONFIG[this.settings.difficulty].maxCaptures,
+      difficulty: this.settings.difficulty,
+      npcSpeech: this.npcSpeech,
       teacherState: this.teacherState,
       teacherDistance: dist,
       chaseIntensity,
@@ -3024,13 +3411,8 @@ export class MissingLabManualEngine {
     clearTimeout(this.frameId);
 
     window.removeEventListener('resize', this.onResizeBound);
-    window.removeEventListener('keydown', this.onKeyDownBound);
-    window.removeEventListener('keyup', this.onKeyUpBound);
-    window.removeEventListener('mousemove', this.onMouseMoveBound);
-    window.removeEventListener('mouseup', this.onWindowMouseUpBound);
-    document.removeEventListener('pointerlockchange', this.onPointerLockChangeBound);
-    this.renderer?.domElement.removeEventListener('mousedown', this.onCanvasMouseDownBound);
     this.renderer?.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
+    this.controls?.dispose();
 
     this.audio.dispose();
     this.textures?.dispose();

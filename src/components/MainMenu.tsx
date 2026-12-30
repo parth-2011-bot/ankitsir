@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { Volume2, Play, RotateCcw, BookOpen, Settings, Pause, Home } from 'lucide-react';
+import { Difficulty, DIFFICULTY_CONFIG } from '../game/types';
 
 interface MainMenuProps {
   hasSave: boolean;
+  difficulty: Difficulty;
+  onChangeDifficulty: (d: Difficulty) => void;
   onStart: () => void;
   onContinue: () => void;
   onOpenSettings: () => void;
@@ -10,6 +13,8 @@ interface MainMenuProps {
 
 export const MainMenu: React.FC<MainMenuProps> = ({
   hasSave,
+  difficulty,
+  onChangeDifficulty,
   onStart,
   onContinue,
   onOpenSettings,
@@ -43,7 +48,28 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           He locked the doors. He hears everything.
         </p>
 
-        <div className="mt-9 flex flex-col items-start gap-2 w-56">
+        <div className="mt-7 w-64">
+          <div className="grid grid-cols-3 gap-1 bg-[#080909]/90 p-1 border border-[#dcd5c5]/15">
+            {(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => (
+              <button
+                key={d}
+                onClick={() => onChangeDifficulty(d)}
+                className={`py-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors cursor-pointer ${
+                  difficulty === d
+                    ? 'bg-[#8c1d18] text-[#ebe5d7]'
+                    : 'text-[#8f897d] hover:text-[#dcd5c5]'
+                }`}
+              >
+                {DIFFICULTY_CONFIG[d].label}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-[11px] text-[#7f7a6d]">
+            {DIFFICULTY_CONFIG[difficulty].tagline}
+          </p>
+        </div>
+
+        <div className="mt-4 flex flex-col items-start gap-2 w-64">
           <button
             onClick={onStart}
             className="w-full flex items-center justify-between px-5 py-3 bg-[#8c1d18] hover:bg-[#a3241e] text-[#ebe5d7] font-semibold text-sm tracking-[0.12em] uppercase border border-[#b03832]/40 transition-colors cursor-pointer whitespace-nowrap"

@@ -6,6 +6,7 @@ interface EndingOverlayProps {
   failureId: FailureEndingId | null;
   elapsedSeconds: number;
   captureCount: number;
+  maxCaptures: number;
   studentName: string;
   onRestart: () => void;
   onMainMenu: () => void;
@@ -52,6 +53,7 @@ export const EndingOverlay: React.FC<EndingOverlayProps> = ({
   failureId,
   elapsedSeconds,
   captureCount,
+  maxCaptures,
   studentName,
   onRestart,
   onMainMenu,
@@ -229,7 +231,7 @@ export const EndingOverlay: React.FC<EndingOverlayProps> = ({
 
       <div className="text-center max-w-md">
         <p className="text-xs font-mono-tab text-[#b85656] mb-1">
-          {captureCount >= 3 ? 'Third Capture · Final' : 'Examination Failed'}
+          {captureCount >= maxCaptures ? 'Final Capture' : 'Examination Failed'}
         </p>
         <h1 className="font-display text-4xl md:text-5xl text-[#efe9dc] tracking-wide">
           {cfg.title}
