@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="TeacherConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/enemy/teacher_config.gd" id="1_tcfg"]
+
+[resource]
+script = ExtResource("1_tcfg")
+png_filename = "teacher.png"
+sprite_scale = 1.0
+height_offset = 0.0
+alpha_cut_mode = 1
+alpha_scissor_threshold = 0.15
+shadow_enabled = true
+shadow_radius = 0.52
+distance_effects_enabled = true
+distance_effect_strength = 0.45
+flicker_on_close_range = true
+patrol_speed = 2.1
+investigate_speed = 2.9
+chase_speed = 4.35
+detection_distance = 14.5
+detection_fov_degrees = 95.0
+hearing_distance = 16.0
+catch_distance = 1.45
+hiding_spot_check_chance = 0.35
+search_duration = 6.5

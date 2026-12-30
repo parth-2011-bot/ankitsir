@@ -1,0 +1,90 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/mobile_controls.gd" id="1_mob"]
+
+[node name="MobileControls" type="CanvasLayer"]
+script = ExtResource("1_mob")
+
+[node name="Root" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="JoystickBase" type="Panel" parent="Root"]
+layout_mode = 0
+offset_left = 42.0
+offset_top = 490.0
+offset_right = 192.0
+offset_bottom = 640.0
+mouse_filter = 2
+
+[node name="Knob" type="Panel" parent="Root/JoystickBase"]
+layout_mode = 0
+offset_left = 45.0
+offset_top = 45.0
+offset_right = 105.0
+offset_bottom = 105.0
+mouse_filter = 2
+
+[node name="RightButtons" type="GridContainer" parent="Root"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -224.0
+offset_top = -182.0
+offset_right = -24.0
+offset_bottom = -24.0
+grow_horizontal = 0
+grow_vertical = 0
+columns = 2
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 12
+
+[node name="BtnInteract" type="Button" parent="Root/RightButtons"]
+custom_minimum_size = Vector2(92, 68)
+layout_mode = 2
+text = "Interact"
+
+[node name="BtnSprint" type="Button" parent="Root/RightButtons"]
+custom_minimum_size = Vector2(92, 68)
+layout_mode = 2
+text = "Sprint"
+
+[node name="BtnCrouch" type="Button" parent="Root/RightButtons"]
+custom_minimum_size = Vector2(92, 68)
+layout_mode = 2
+text = "Crouch"
+
+[node name="BtnFlashlight" type="Button" parent="Root/RightButtons"]
+custom_minimum_size = Vector2(92, 68)
+layout_mode = 2
+text = "Light"
+
+[node name="TopRight" type="HBoxContainer" parent="Root"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -212.0
+offset_top = 18.0
+offset_right = -18.0
+offset_bottom = 66.0
+grow_horizontal = 0
+theme_override_constants/separation = 10
+
+[node name="BtnInventory" type="Button" parent="Root/TopRight"]
+custom_minimum_size = Vector2(92, 46)
+layout_mode = 2
+text = "Bag"
+
+[node name="BtnPause" type="Button" parent="Root/TopRight"]
+custom_minimum_size = Vector2(88, 46)
+layout_mode = 2
+text = "Pause"

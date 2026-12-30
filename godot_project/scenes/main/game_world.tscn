@@ -1,0 +1,67 @@
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="Script" path="res://scripts/game_manager/game_world.gd" id="1_gw"]
+[ext_resource type="PackedScene" path="res://scenes/school/school_building.tscn" id="2_sch"]
+[ext_resource type="Script" path="res://scripts/puzzles/puzzle_manager.gd" id="3_pm"]
+[ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="4_pl"]
+[ext_resource type="PackedScene" path="res://scenes/enemy/teacher.tscn" id="5_tc"]
+[ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="6_hud"]
+[ext_resource type="PackedScene" path="res://scenes/ui/mobile_controls.tscn" id="7_mob"]
+[ext_resource type="PackedScene" path="res://scenes/ui/inventory_ui.tscn" id="8_inv"]
+[ext_resource type="PackedScene" path="res://scenes/ui/pause_menu.tscn" id="9_pau"]
+[ext_resource type="PackedScene" path="res://scenes/ui/settings_menu.tscn" id="10_set"]
+[ext_resource type="PackedScene" path="res://scenes/ui/keypad_dialog.tscn" id="11_kp"]
+[ext_resource type="PackedScene" path="res://scenes/ui/note_viewer.tscn" id="12_nv"]
+[ext_resource type="PackedScene" path="res://scenes/ui/day_transition.tscn" id="13_dt"]
+[ext_resource type="PackedScene" path="res://scenes/ui/ending_screen.tscn" id="14_end"]
+
+[sub_resource type="Environment" id="Environment_school"]
+background_mode = 1
+background_color = Color(0.035, 0.045, 0.065, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.24, 0.29, 0.36, 1)
+ambient_light_energy = 0.65
+fog_enabled = true
+fog_light_color = Color(0.06, 0.08, 0.11, 1)
+fog_density = 0.022
+
+[node name="GameWorld" type="Node3D"]
+script = ExtResource("1_gw")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_school")
+
+[node name="SchoolBuilding" parent="." instance=ExtResource("2_sch")]
+
+[node name="PuzzleManager" type="Node" parent="."]
+script = ExtResource("3_pm")
+
+[node name="Player" parent="." instance=ExtResource("4_pl")]
+position = Vector3(-12.2, 0.12, 5.2)
+
+[node name="Teacher" parent="." instance=ExtResource("5_tc")]
+position = Vector3(9.5, 0.12, 0)
+
+[node name="AmbientAudio" type="AudioStreamPlayer" parent="."]
+
+[node name="SuspenseMusic" type="AudioStreamPlayer" parent="."]
+
+[node name="ChaseMusic" type="AudioStreamPlayer" parent="."]
+
+[node name="HUD" parent="." instance=ExtResource("6_hud")]
+
+[node name="MobileControls" parent="." instance=ExtResource("7_mob")]
+
+[node name="InventoryUI" parent="." instance=ExtResource("8_inv")]
+
+[node name="PauseMenu" parent="." instance=ExtResource("9_pau")]
+
+[node name="SettingsMenu" parent="." instance=ExtResource("10_set")]
+
+[node name="KeypadDialog" parent="." instance=ExtResource("11_kp")]
+
+[node name="NoteViewer" parent="." instance=ExtResource("12_nv")]
+
+[node name="DayTransition" parent="." instance=ExtResource("13_dt")]
+
+[node name="EndingScreen" parent="." instance=ExtResource("14_end")]

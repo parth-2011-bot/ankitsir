@@ -1,0 +1,10 @@
+[gd_resource type="Resource" load_steps=1 format=3]
+
+[resource]
+metadata/default_difficulty = 1
+metadata/default_graphics_quality = 1
+metadata/default_render_scale = 0.85
+metadata/default_control_mode = 0
+metadata/default_mouse_sensitivity = 0.0024
+metadata/default_touch_sensitivity = 0.0042
+metadata/default_mobile_button_scale = 1.0

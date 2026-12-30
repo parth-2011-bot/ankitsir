@@ -1,0 +1,438 @@
+import React, { useRef, useState } from 'react';
+import {
+  Backpack,
+  Pause,
+  Hand,
+  Footprints,
+  ArrowDownToLine,
+  KeyRound,
+  Wrench,
+  BookOpen,
+  NotebookPen,
+  FlaskConical,
+  PenLine,
+  Box,
+} from 'lucide-react';
+import {
+  HudSnapshot,
+  ITEM_DEFS,
+  ItemId,
+  TeacherState,
+  TouchControlsMode,
+} from '../game/types';
+
+interface HudProps {
+  hud: HudSnapshot;
+  touchMode: TouchControlsMode;
+  onPause: () => void;
+  onOpenGuide: () => void;
+  onInteract: () => void;
+  onToggleCrouch: () => void;
+  onSetSprint: (active: boolean) => void;
+  onTouchMove: (x: number, y: number) => void;
+  onTouchLook: (dx: number, dy: number) => void;
+  onOpenManualCombine: () => void;
+  onDropItem: (id: ItemId) => void;
+}
+
+function ItemIcon({ id }: { id: ItemId }) {
+  switch (id) {
+    case 'crowbar':
+      return <Wrench className="w-4 h-4 text-[#b39c88]" />;
+    case 'staff_key':
+    case 'gate_key_brass':
+    case 'gate_key_iron':
+    case 'gate_key_master':
+      return <KeyRound className="w-4 h-4 text-[#dcd5c5]" />;
+    case 'lab_manual_raw':
+    case 'lab_manual_ready':
+      return <BookOpen className="w-4 h-4 text-[#c2b59c]" />;
+    case 'isopropyl_alcohol':
+      return <FlaskConical className="w-4 h-4 text-[#7b9ea6]" />;
+    case 'blue_pen':
+      return <PenLine className="w-4 h-4 text-[#6d88ad]" />;
+    default:
+      return <Box className="w-4 h-4 text-[#9e9b95]" />;
+  }
+}
+
+export const Hud: React.FC<HudProps> = ({
+  hud,
+  touchMode,
+  onPause,
+  onOpenGuide,
+  onInteract,
+  onToggleCrouch,
+  onSetSprint,
+  onTouchMove,
+  onTouchLook,
+  onOpenManualCombine,
+  onDropItem,
+}) => {
+  const [bagOpen, setBagOpen] = useState(false);
+  const [selectedItem, setSelectedItem] = useState<ItemId | null>(null);
+  const joyOrigin = useRef<{ x: number; y: number; id: number } | null>(null);
+  const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
+  const lookTouch = useRef<{ x: number; y: number; id: number } | null>(null);
+
+  const isTouchDevice =
+    typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+  const showTouch = touchMode === 'on' || (touchMode === 'auto' && isTouchDevice);
+
+  const canCombineManual =
+    hud.inventory.includes('lab_manual_raw') &&
+    hud.inventory.includes('isopropyl_alcohol') &&
+    hud.inventory.includes('blue_pen');
+
+  // Touch Virtual Joystick Handlers
+  const onJoyStart = (e: React.TouchEvent) => {
+    const t = e.changedTouches[0];
+    if (!t) return;
+    joyOrigin.current = { x: t.clientX, y: t.clientY, id: t.identifier };
+  };
+  const onJoyMove = (e: React.TouchEvent) => {
+    if (!joyOrigin.current) return;
+    const t = Array.from(e.changedTouches).find((c) => c.identifier === joyOrigin.current!.id);
+    if (!t) return;
+    const maxR = 42;
+    const dx = t.clientX - joyOrigin.current.x;
+    const dy = t.clientY - joyOrigin.current.y;
+    const dist = Math.hypot(dx, dy);
+    const scale = dist > maxR ? maxR / dist : 1;
+    const clampedX = dx * scale;
+    const clampedY = dy * scale;
+    setJoyKnob({ x: clampedX, y: clampedY });
+    onTouchMove(clampedX / maxR, clampedY / maxR);
+  };
+  const onJoyEnd = () => {
+    joyOrigin.current = null;
+    setJoyKnob({ x: 0, y: 0 });
+    onTouchMove(0, 0);
+  };
+
+  // Swipe Camera Look Zone (Right half of screen)
+  const onLookStart = (e: React.TouchEvent) => {
+    const t = e.changedTouches[0];
+    if (!t) return;
+    lookTouch.current = { x: t.clientX, y: t.clientY, id: t.identifier };
+  };
+  const onLookMove = (e: React.TouchEvent) => {
+    if (!lookTouch.current) return;
+    const t = Array.from(e.changedTouches).find((c) => c.identifier === lookTouch.current!.id);
+    if (!t) return;
+    const dx = t.clientX - lookTouch.current.x;
+    const dy = t.clientY - lookTouch.current.y;
+    lookTouch.current.x = t.clientX;
+    lookTouch.current.y = t.clientY;
+    onTouchLook(dx, dy);
+  };
+  const onLookEnd = () => {
+    lookTouch.current = null;
+  };
+
+  return (
+    <div className="fixed inset-0 z-20 pointer-events-none select-none">
+      {/* Subtle Horror Vignette & Chase Red Flash */}
+      <div className="absolute inset-0 horror-vignette" />
+      {hud.teacherState === TeacherState.CHASE && (
+        <div className="absolute inset-0 chase-vignette transition-opacity duration-300" />
+      )}
+
+      {/* Hiding locker slats / desk silhouette framing */}
+      {hud.hiding && (
+        <div className="absolute inset-0">
+          {hud.hidingSpotLabel?.toLowerCase().includes('desk') ? (
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(to bottom, rgba(4,5,6,0.92) 0%, rgba(4,5,6,0.88) 28%, transparent 36%, transparent 78%, rgba(4,5,6,0.7) 100%)',
+              }}
+            />
+          ) : (
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'repeating-linear-gradient(to bottom, rgba(4,6,7,0.93) 0px, rgba(4,6,7,0.93) 34px, transparent 34px, transparent 58px)',
+                boxShadow: 'inset 0 0 180px rgba(0,0,0,0.95)',
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Top Left: Stark Location Only */}
+      <div className="absolute top-4 left-4 md:top-5 md:left-5 right-48 flex flex-col gap-0.5">
+        <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.14em] text-[#b0a99b]">
+          <span className="font-medium text-[#e0d9c8] truncate">{hud.roomLabel}</span>
+          <span aria-hidden="true" className="text-[#696358]">·</span>
+          <span className="whitespace-nowrap">{hud.floorLabel}</span>
+        </div>
+      </div>
+
+      {/* Top Right: Capture Tally (3 Chances) + Notebook Guide + Bag + Pause (works on both Phone & PC) */}
+      <div className="absolute top-3.5 right-3.5 md:top-5 md:right-5 flex items-center gap-2 pointer-events-auto">
+        <div className="hidden sm:flex items-center gap-1.5 mr-0.5" title="Remaining chances">
+          {[0, 1, 2].map((i) => {
+            const lost = i < hud.captureCount;
+            return (
+              <span
+                key={i}
+                className={`inline-block w-2.5 h-2.5 border ${
+                  lost
+                    ? 'bg-[#8c1d18] border-[#8c1d18]'
+                    : 'bg-transparent border-[#dcd5c5]/65'
+                }`}
+              />
+            );
+          })}
+        </div>
+
+        <button
+          onClick={onOpenGuide}
+          className="flex items-center gap-1.5 px-2.5 py-2 md:py-1.5 bg-[#090a0a]/90 hover:bg-[#1a1d1d] border border-[#dcd5c5]/25 text-[#ebe5d7] text-xs cursor-pointer"
+          aria-label="How to escape notebook"
+          title="Escape Guide (N)"
+        >
+          <NotebookPen className="w-4 h-4 md:w-3.5 md:h-3.5 text-[#dcd5c5]" />
+          <span className="hidden md:inline text-[11px] uppercase tracking-[0.08em]">Guide</span>
+        </button>
+
+        <button
+          onClick={() => setBagOpen((v) => !v)}
+          className="flex items-center gap-1.5 px-2.5 py-2 md:py-1.5 bg-[#090a0a]/90 hover:bg-[#1a1d1d] border border-[#dcd5c5]/20 text-[#dcd5c5] text-xs cursor-pointer"
+          aria-label="Toggle inventory"
+        >
+          <Backpack className="w-4 h-4 md:w-3.5 md:h-3.5" />
+          <span className="font-mono-tab">{hud.inventory.length}</span>
+        </button>
+
+        <button
+          onClick={onPause}
+          className="p-2 md:p-1.5 bg-[#090a0a]/90 hover:bg-[#1a1d1d] border border-[#dcd5c5]/20 text-[#dcd5c5] cursor-pointer"
+          aria-label="Pause game"
+        >
+          <Pause className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Center Reticle */}
+      {!hud.hiding && (
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+          <div
+            className={`w-1.5 h-1.5 rounded-full transition-transform duration-100 ${
+              hud.interactPrompt
+                ? 'bg-[#dcd5c5] scale-150'
+                : 'bg-[#dcd5c5]/40 scale-100'
+            }`}
+          />
+        </div>
+      )}
+
+      {/* Center-Bottom Interaction Prompt */}
+      {hud.interactPrompt && (
+        <div className="absolute bottom-28 md:bottom-32 left-1/2 -translate-x-1/2 px-4 py-1.5 bg-[#050606]/92 border border-[#dcd5c5]/25 text-xs md:text-sm font-medium text-[#ebe5d7] tracking-wide whitespace-nowrap">
+          {hud.interactPrompt}
+        </div>
+      )}
+
+      {/* Whisper Subtitle (Terse world/teacher cues) */}
+      {hud.subtitle && (
+        <div className="absolute bottom-16 md:bottom-20 left-1/2 -translate-x-1/2 max-w-md text-center px-4">
+          <p className="font-display italic text-sm md:text-base text-[#dcd5c5] drop-shadow-[0_2px_8px_rgba(0,0,0,0.98)]">
+            {hud.subtitle}
+          </p>
+        </div>
+      )}
+
+      {/* Bottom Center: Subtle Stamina Bar + Crouch/Hidden state */}
+      <div className="absolute bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-3">
+        <div className="w-24 h-1 bg-[#dcd5c5]/20 overflow-hidden">
+          <div
+            className={`h-full transition-all duration-100 ${
+              hud.stamina < 0.25 ? 'bg-[#8c1d18]' : 'bg-[#dcd5c5]/85'
+            }`}
+            style={{ width: `${Math.round(hud.stamina * 100)}%` }}
+          />
+        </div>
+        {!showTouch && (hud.crouching || hud.hiding) && (
+          <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.16em] whitespace-nowrap">
+            {hud.crouching && <span className="text-[#dcd5c5]">Crouch</span>}
+            {hud.hiding && <span className="text-[#b83e38]">Hidden</span>}
+          </div>
+        )}
+      </div>
+
+      {/* Compact Desktop Inventory Strip (Bottom-Left) */}
+      {!showTouch && hud.inventory.length > 0 && !bagOpen && (
+        <div className="absolute bottom-5 left-5 flex items-center gap-1.5 pointer-events-auto">
+          {hud.inventory.map((id) => (
+            <button
+              key={id}
+              onClick={() => {
+                setSelectedItem(id);
+                setBagOpen(true);
+              }}
+              title={ITEM_DEFS[id].name}
+              className="w-9 h-9 flex items-center justify-center bg-[#080909]/90 border border-[#dcd5c5]/15 hover:border-[#8c1d18] cursor-pointer"
+            >
+              <ItemIcon id={id} />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Expanded Inventory Panel */}
+      {bagOpen && (
+        <div className="absolute top-16 right-5 w-72 bg-[#090a0a]/96 border border-[#dcd5c5]/20 p-4 pointer-events-auto">
+          <div className="flex items-center justify-between border-b border-[#dcd5c5]/10 pb-2 mb-3">
+            <span className="text-[11px] uppercase tracking-[0.16em] font-semibold text-[#dcd5c5]">Bag</span>
+            <button
+              onClick={() => setBagOpen(false)}
+              className="text-xs text-[#7a7468] hover:text-[#dcd5c5] cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+          {hud.inventory.length === 0 ? (
+            <p className="text-xs text-[#6e695f] py-3">Empty.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {hud.inventory.map((id) => {
+                const def = ITEM_DEFS[id];
+                const active = selectedItem === id;
+                return (
+                  <button
+                    key={id}
+                    onClick={() => setSelectedItem(id)}
+                    className={`w-full flex items-center gap-2.5 p-2 text-left border cursor-pointer ${
+                      active
+                        ? 'bg-[#171212] border-[#8c1d18]'
+                        : 'bg-[#0e1010] border-[#dcd5c5]/10 hover:border-[#dcd5c5]/25'
+                    }`}
+                  >
+                    <ItemIcon id={id} />
+                    <span className="text-xs text-[#dcd5c5] font-medium truncate">{def.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {selectedItem && hud.inventory.includes(selectedItem) && (
+            <div className="mt-3 pt-3 border-t border-[#dcd5c5]/10">
+              <p className="text-xs text-[#9e988b] leading-relaxed">
+                {ITEM_DEFS[selectedItem].description}
+              </p>
+              {ITEM_DEFS[selectedItem].droppable && (
+                <button
+                  onClick={() => {
+                    onDropItem(selectedItem);
+                    setSelectedItem(null);
+                  }}
+                  className="mt-2.5 w-full py-1.5 text-xs bg-[#171919] hover:bg-[#222525] border border-[#dcd5c5]/15 text-[#dcd5c5] cursor-pointer"
+                >
+                  Drop to Distract (G)
+                </button>
+              )}
+            </div>
+          )}
+
+          {canCombineManual && (
+            <button
+              onClick={() => {
+                setBagOpen(false);
+                onOpenManualCombine();
+              }}
+              className="mt-3 w-full py-2 text-xs font-semibold uppercase tracking-[0.12em] bg-[#8c1d18] hover:bg-[#a3241e] text-[#ebe5d7] cursor-pointer"
+            >
+              Prepare Fake Manual
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Subtle Pointer-Lock Help Hint on Desktop */}
+      {!showTouch && !hud.pointerLocked && !bagOpen && (
+        <div className="absolute bottom-5 right-5 text-[10px] uppercase tracking-[0.12em] text-[#666158]">
+          Click to lock · or drag
+        </div>
+      )}
+
+      {/* ================================================= */}
+      {/* RESPONSIVE MOBILE LANDSCAPE TOUCH CONTROLS        */}
+      {/* ================================================= */}
+      {showTouch && (
+        <>
+          {/* Right-side invisible swipe look area */}
+          <div
+            className="absolute top-16 bottom-28 right-0 w-1/2 pointer-events-auto"
+            onTouchStart={onLookStart}
+            onTouchMove={onLookMove}
+            onTouchEnd={onLookEnd}
+            onTouchCancel={onLookEnd}
+          />
+
+          {/* Left Virtual Joystick */}
+          <div
+            className="absolute bottom-6 left-6 w-28 h-28 rounded-full border border-[#dcd5c5]/20 bg-[#050606]/55 flex items-center justify-center pointer-events-auto touch-none"
+            onTouchStart={onJoyStart}
+            onTouchMove={onJoyMove}
+            onTouchEnd={onJoyEnd}
+            onTouchCancel={onJoyEnd}
+          >
+            <div
+              className="w-11 h-11 rounded-full bg-[#8c1d18]/75 border border-[#dcd5c5]/50"
+              style={{ transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)` }}
+            />
+          </div>
+
+          {/* Right Thumb Action Cluster (clean 3-button layout with bigger touch targets) */}
+          <div className="absolute bottom-6 right-5 flex flex-col gap-2.5 pointer-events-auto">
+            <button
+              onTouchStart={(e) => {
+                e.preventDefault();
+                onInteract();
+              }}
+              className="w-32 h-12 flex items-center justify-center gap-2 bg-[#8c1d18]/92 active:bg-[#a3241e] text-[#ebe5d7] text-xs font-bold uppercase tracking-wider border border-[#dcd5c5]/25"
+            >
+              <Hand className="w-4 h-4" />
+              <span>Use</span>
+            </button>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                onTouchStart={(e) => {
+                  e.preventDefault();
+                  onToggleCrouch();
+                }}
+                className={`w-[59px] h-12 flex flex-col items-center justify-center border text-[10px] font-medium uppercase tracking-wider ${
+                  hud.crouching
+                    ? 'bg-[#221717]/92 border-[#8c1d18] text-[#ebe5d7]'
+                    : 'bg-[#080909]/82 border-[#dcd5c5]/20 text-[#cfc9bc]'
+                }`}
+              >
+                <ArrowDownToLine className="w-4 h-4" />
+                <span>Crouch</span>
+              </button>
+
+              <button
+                onTouchStart={(e) => {
+                  e.preventDefault();
+                  onSetSprint(true);
+                }}
+                onTouchEnd={() => onSetSprint(false)}
+                onTouchCancel={() => onSetSprint(false)}
+                className="w-[59px] h-12 flex flex-col items-center justify-center bg-[#080909]/82 active:bg-[#1e2121] border border-[#dcd5c5]/20 text-[#cfc9bc] text-[10px] font-medium uppercase tracking-wider"
+              >
+                <Footprints className="w-4 h-4" />
+                <span>Run</span>
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};

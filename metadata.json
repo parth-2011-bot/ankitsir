@@ -1,0 +1,6 @@
+{
+  "name": "The Missing Lab Manual",
+  "description": "A 3D first-person survival horror game set inside a dark Indian school after hours. Escape through the main gate or submit another student's Maths Lab Manual before your teacher catches you three times.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

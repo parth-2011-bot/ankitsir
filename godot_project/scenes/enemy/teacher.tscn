@@ -1,0 +1,52 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/enemy/teacher_ai.gd" id="1_tai"]
+[ext_resource type="Resource" path="res://resources/teacher_config.tres" id="2_tcfg"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_teacher"]
+radius = 0.36
+height = 1.82
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_shadow"]
+size = Vector2(1, 1)
+
+[node name="Teacher" type="CharacterBody3D"]
+collision_layer = 4
+collision_mask = 1
+script = ExtResource("1_tai")
+config = ExtResource("2_tcfg")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.91, 0)
+shape = SubResource("CapsuleShape3D_teacher")
+
+[node name="NavigationAgent3D" type="NavigationAgent3D" parent="."]
+path_desired_distance = 0.65
+target_desired_distance = 0.75
+avoidance_enabled = true
+radius = 0.42
+height = 1.85
+
+[node name="TeacherSprite3D" type="Sprite3D" parent="."]
+billboard = 2
+shaded = true
+alpha_cut = 2
+alpha_scissor_threshold = 0.15
+
+[node name="GroundShadow" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.025, 0)
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_shadow")
+
+[node name="SightRay" type="RayCast3D" parent="."]
+position = Vector3(0, 1.45, 0)
+target_position = Vector3(0, 0, -14)
+collision_mask = 3
+
+[node name="FootstepAudio" type="AudioStreamPlayer3D" parent="."]
+unit_size = 7.0
+max_distance = 28.0
+
+[node name="AlertAudio" type="AudioStreamPlayer3D" parent="."]
+unit_size = 8.0
+max_distance = 32.0

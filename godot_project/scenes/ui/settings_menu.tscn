@@ -1,0 +1,159 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/settings_menu.gd" id="1_set"]
+
+[node name="SettingsMenu" type="CanvasLayer"]
+script = ExtResource("1_set")
+
+[node name="Overlay" type="ColorRect" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.02, 0.03, 0.05, 0.84)
+
+[node name="Panel" type="PanelContainer" parent="Overlay"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -330.0
+offset_top = -250.0
+offset_right = 330.0
+offset_bottom = 250.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="Overlay/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Title" type="Label" parent="Overlay/Panel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Settings"
+
+[node name="Grid" type="GridContainer" parent="Overlay/Panel/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+columns = 2
+theme_override_constants/h_separation = 20
+theme_override_constants/v_separation = 12
+
+[node name="LblDiff" type="Label" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+text = "AI Difficulty"
+
+[node name="OptDifficulty" type="OptionButton" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="LblGfx" type="Label" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+text = "Graphics Quality"
+
+[node name="OptGraphics" type="OptionButton" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+
+[node name="LblCtrl" type="Label" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+text = "Controls Mode"
+
+[node name="OptControls" type="OptionButton" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+
+[node name="LblScale" type="Label" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+text = "3D Render Scale"
+
+[node name="SldRenderScale" type="HSlider" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+min_value = 0.55
+max_value = 1.0
+step = 0.05
+value = 0.85
+
+[node name="LblMouse" type="Label" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+text = "Mouse Sensitivity"
+
+[node name="SldMouse" type="HSlider" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+min_value = 0.8
+max_value = 6.0
+step = 0.1
+value = 2.4
+
+[node name="LblTouch" type="Label" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+text = "Touch Sensitivity"
+
+[node name="SldTouch" type="HSlider" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+min_value = 1.0
+max_value = 9.0
+step = 0.2
+value = 4.2
+
+[node name="LblBtnScale" type="Label" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+text = "Mobile Button Size"
+
+[node name="SldBtnScale" type="HSlider" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+min_value = 0.75
+max_value = 1.4
+step = 0.05
+value = 1.0
+
+[node name="LblMaster" type="Label" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+text = "Master Volume"
+
+[node name="SldMaster" type="HSlider" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+min_value = 0.0
+max_value = 1.0
+step = 0.05
+value = 0.85
+
+[node name="LblSfx" type="Label" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+text = "SFX Volume"
+
+[node name="SldSfx" type="HSlider" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+min_value = 0.0
+max_value = 1.0
+step = 0.05
+value = 0.9
+
+[node name="LblMusic" type="Label" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+text = "Music Volume"
+
+[node name="SldMusic" type="HSlider" parent="Overlay/Panel/VBox/Grid"]
+layout_mode = 2
+min_value = 0.0
+max_value = 1.0
+step = 0.05
+value = 0.65
+
+[node name="Actions" type="HBoxContainer" parent="Overlay/Panel/VBox"]
+layout_mode = 2
+alignment = 2
+theme_override_constants/separation = 12
+
+[node name="BtnClose" type="Button" parent="Overlay/Panel/VBox/Actions"]
+custom_minimum_size = Vector2(110, 44)
+layout_mode = 2
+text = "Cancel"
+
+[node name="BtnSave" type="Button" parent="Overlay/Panel/VBox/Actions"]
+custom_minimum_size = Vector2(130, 44)
+layout_mode = 2
+text = "Save"
